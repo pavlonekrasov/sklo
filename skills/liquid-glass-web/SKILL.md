@@ -1,250 +1,193 @@
 ---
 name: liquid-glass-web
-description: This skill should be used when the user asks to "add liquid glass", "build Apple iOS 26/27 glass UI", "use liquid-glass-web", "create a GlassTabBar", "fuse glass surfaces with GlassContainer", "add a refracting glass switch, slider, or scroll edge", or mentions GlassStage, GlassSurface, GlassOrb, GlassButton, GlassScrollEdge, Snell refraction, Cauchy dispersion, or progressive Liquid Glass fallbacks on the web.
-version: 2.2.0
+description: This skill should be used when the user asks to "add liquid glass", "build Apple iOS 26 glass UI", "use liquid-glass-web", "create a glass tab bar", "add a glass button", "add a morphing glass menu", "add a glass switch, slider, segmented control or scroll edge", "add a glass toolbar, popover, alert or search field", "add a glass sheet, action sheet or sidebar", "add a glass select, context menu, stepper or page control", "move from liquid-glass-web 2 to 3", or mentions GlassTabBar, GlassSegmentedControl, GlassMenu, GlassButton, GlassSwitch, GlassSlider, GlassScrollEdge, GlassToolbar, GlassPopover, GlassAlert, GlassSearchField, GlassSheet, GlassActionSheet, GlassSidebar, GlassSelect, GlassContextMenu, GlassStepper, GlassPageControl, or Liquid Glass on the web.
+version: 3.0.0
 ---
 
 # liquid-glass-web
 
-Build physically grounded Apple iOS 26/27 Liquid Glass interfaces on the web using `liquid-glass-web` with real `h(0) = 0` Snell refraction, continuous spectral dispersion, 3D bezel-normal dual-bounce Schlick Fresnel, Beer–Lambert absorption, `GlassContainer` smooth-min (`smin`) liquid meniscus fusion, and automatic 4-tier progressive enhancement.
+Build Apple iOS 26 Liquid Glass controls on the web with `@pavlonekrasov/liquid-glass-web`. One WebGL2 engine draws all glass on the page in Chrome, Edge, Safari, Firefox, and every browser on iOS 16+. CSS frosted glass takes over on the server, without WebGL2, over unreadable cross-origin pixels, and for Reduce Transparency, Increase Contrast, and forced colors.
 
-## Installation & Setup
+Machine-readable docs live at `https://liquidglass.pavlonekrasov.com/llms.txt` (index), `/llms-full.txt` (full reference), and `/docs/<slug>.md` (per component).
 
-Install the library. Its `motion` peer dependency (used for spring animations) is installed
-automatically by npm 7+, pnpm 8+ and bun; with Yarn, also run `yarn add motion`.
+## Rules
+
+1. **Install the package; never fake glass.** Do not imitate refraction with `backdrop-filter: blur()`, custom CSS borders, or hand-rolled shaders.
+2. **Import `@pavlonekrasov/liquid-glass-web/styles.css` once.** Put it in the root layout or entry module; never copy or rewrite its CSS.
+3. **Copy composition from examples, not placeholder text.** Replace example labels, items, icons, and routes with the app's own.
+4. **Glass is the control layer, not content.** Follow Apple's HIG ([Materials](https://developer.apple.com/design/human-interface-guidelines/materials), [Adopting Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass)): use glass for floating navigation bars, sidebars, toolbars, menus, popovers, alerts, sheets, key buttons, selects, steppers, switches, and sliders. Keep backgrounds, cards, lists, and articles solid, and never stack glass on glass.
+
+## Setup
+
+Requires React 18+ and nothing else: no animation library, no provider, no wrapper, no `<head>` script.
 
 ```bash
 npm install @pavlonekrasov/liquid-glass-web
 # or: pnpm add @pavlonekrasov/liquid-glass-web
 ```
 
-Import the stylesheet once in the root layout or entry module (all engine, union, focus, and accessibility styles live inside this file; never copy or hand-write engine CSS in app components):
-
 ```tsx
 import "@pavlonekrasov/liquid-glass-web/styles.css";
 ```
 
-In SSR frameworks (Next.js App Router, Remix, Astro), inject `CHROMIUM_REFRACT_INIT_SCRIPT` in `<head>` (import it from `/core` so Server Components pull zero client JavaScript) so Chromium stamps `[data-lg-refract]` before first paint and avoids a tier flip on hydration:
+All components are client components. In the Next.js App Router, render them from a file that starts with `"use client"`.
 
-```tsx
-import { CHROMIUM_REFRACT_INIT_SCRIPT } from "@pavlonekrasov/liquid-glass-web/core";
+## The Pattern
 
-<script dangerouslySetInnerHTML={{ __html: CHROMIUM_REFRACT_INIT_SCRIPT }} />
-```
-
-## Core Composition Pattern
-
-Wrap scrollable page content inside `<GlassStage engine="auto">` and place floating interactive controls inside `<GlassStage.Chrome>`. `<GlassStage.Chrome>` has no layout of its own, so give it a viewport layer and position the controls inside it (see "Stage Layout" below). Group sibling surfaces that should merge optically via `smin` inside `<GlassContainer>`:
+Put a control anywhere on the page. It refracts whatever sits behind it: backgrounds, images, video, canvas, SVG, and text. Keep shared material props in one object and spread it so all glass in the app matches.
 
 ```tsx
 "use client";
 
-import { useState } from "react";
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import {
-  GlassStage,
-  GlassContainer,
+  GlassButton,
+  GlassMenu,
+  GlassScrollEdge,
   GlassTabBar,
-  GlassOrb,
-  GlassSwitch,
-  GlassSlider,
+  type GlassMaterialProps,
+  type GlassTabItem,
 } from "@pavlonekrasov/liquid-glass-web";
-import type { ResolvedGlassTier } from "@pavlonekrasov/liquid-glass-web";
-import "@pavlonekrasov/liquid-glass-web/styles.css";
+import { Ellipsis, Heart, House, Search } from "lucide-react";
 
-// Pins the chrome to the viewport. Tier 0 already draws chrome in a viewport-sized
-// layer, so there the layer is absolute instead of fixed.
-const overlay = (tier: ResolvedGlassTier | null): CSSProperties => ({
-  position: tier === "html-in-canvas" ? "absolute" : "fixed",
-  inset: 0,
-  zIndex: 60,
-  pointerEvents: "none",
-});
+const glass: GlassMaterialProps = { variant: "regular" };
 
-// Centers the controls at the bottom, clear of the home indicator.
+const tabs: readonly GlassTabItem[] = [
+  { id: "home", label: "Home", icon: <House /> },
+  { id: "search", label: "Search", icon: <Search /> },
+  { id: "saved", label: "Saved", icon: <Heart /> },
+];
+
 const dock: CSSProperties = {
-  position: "absolute",
+  position: "fixed",
+  zIndex: 60,
   left: "50%",
   bottom: "max(24px, env(safe-area-inset-bottom))",
   translate: "-50% 0",
   width: "max-content",
   maxWidth: "calc(100vw - 32px)",
   display: "flex",
-  flexDirection: "column",
   alignItems: "center",
   gap: 12,
 };
 
-export function AppShell() {
-  const [tier, setTier] = useState<ResolvedGlassTier | null>(null);
+export function Navigation() {
+  const [tab, setTab] = useState("home");
 
   return (
-    <GlassStage engine="auto" onTierChange={setTier}>
-      <YourScrollablePageContent />
-
-      <GlassStage.Chrome>
-        <div style={overlay(tier)}>
-          <div style={dock}>
-            <GlassContainer id="nav" mergeRadius={22}>
-              <GlassTabBar
-                variant="regular"
-                interactive
-                adaptiveContrast
-                items={tabs}
-                value={activeTab}
-                onChange={setActiveTab}
-              />
-              <GlassOrb
-                merged={orbFused}
-                onClick={() => setOrbFused((v) => !v)}
-                aria-label="Search"
-              >
-                <SearchIcon />
-              </GlassOrb>
-            </GlassContainer>
-
-            <GlassSwitch checked={enabled} onCheckedChange={setEnabled} aria-label="Enabled" />
-            <GlassSlider value={level} onValueChange={setLevel} aria-label="Level" />
-          </div>
-        </div>
-      </GlassStage.Chrome>
-    </GlassStage>
+    <>
+      <GlassScrollEdge position="bottom" />
+      <nav style={dock}>
+        <GlassTabBar {...glass} items={tabs} value={tab} onChange={setTab} aria-label="Main" />
+        <GlassMenu {...glass} align="end">
+          <GlassMenu.Trigger iconOnly icon={<Ellipsis />} aria-label="More" />
+          <GlassMenu.Content>
+            <GlassMenu.Item onSelect={() => {}}>Share</GlassMenu.Item>
+            <GlassMenu.Separator />
+            <GlassMenu.Item destructive onSelect={() => {}}>Delete</GlassMenu.Item>
+          </GlassMenu.Content>
+        </GlassMenu>
+        <GlassButton {...glass} href="/new">New</GlassButton>
+      </nav>
+    </>
   );
 }
 ```
 
-## Where Glass Belongs
+## Components
 
-Follow Apple's Human Interface Guidelines ([Materials](https://developer.apple.com/design/human-interface-guidelines/materials), [Adopting Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass)). Decide where glass goes before tuning how it looks:
-
-- **Glass is the control layer, not the content.** It belongs to navigation and controls that float above the page: tab bars, toolbars, floating buttons (`GlassOrb`, `GlassButton`), and panels or popovers built from `GlassSurface`. Put these in `<GlassStage.Chrome>`.
-- **Keep the content layer solid.** Page backgrounds, articles, feed and list items, table rows and content cards use the page's ordinary surfaces, not glass. A grid of glass cards is the most common misuse.
-- **Sliders and switches show glass only while in use.** `GlassSlider` and `GlassSwitch` already follow this: the thumb rests as a plain white pill and lifts into a refracting droplet only on press or drag (and never lifts under reduced motion). Still place them in `<GlassStage.Chrome>` like every other glass component; they register their own glass with the stage, and placing them inside the scrolling content is untested.
-- **Never stack glass on glass.** Don't put a glass surface on top of another glass surface. Group nearby controls in one `<GlassContainer>` so they share one fused shape, and put related actions in the same group.
-- **Use it sparingly.** Reserve glass for the few most important functional elements on a screen. If every element is glass, none of it reads as the control layer, and it distracts from the content. The stage also has a hard budget, and past it the fastest tier silently drops glass (see "Glass budget per stage" below).
-- **Pick the variant for what is behind it.** `"regular"` almost everywhere, and for anything carrying a lot of text. `"clear"` only over visually rich media such as photos and video. When that media is bright, add a dark layer of about 35% opacity to the media itself, under the glass, so labels stay legible; the `"clear"` preset does not dim anything on its own.
-- **Be sparing with colour.** Keep controls and navigation mostly neutral so they stay legible; when a control needs colour, use a colour that has light, dark and increased-contrast versions.
-- **Let content scroll under bars with an edge effect.** Where content scrolls beneath a glass bar, add `<GlassScrollEdge>` so the content fades under it instead of colliding with its labels.
-- **Don't add your own backgrounds to glass chrome.** Extra fills, borders or shadows on a bar fight the material and the scroll edge effect. To change the body colour, its strength or the edge ring, use the `tintColor`, `bodyOpacity` and `edgeRingAlpha` keys of `optics` (see `references/optical-reference.md`).
-
-## Choosing Material Variants & Semantic Props
-
-Prefer the semantic top-level props over raw optical constants. Reach for `optics={{ ... }}` only when custom art direction explicitly requires overriding IOR, bezel geometry, or lighting angles.
-
-| Prop | Values & Default | When to Choose |
+| Component | Role | Key props |
 | --- | --- | --- |
-| `variant` | `"regular"` (default), `"clear"`, `"tinted"` | Use `"regular"` for floating navigation over mixed scrolling content; `"clear"` only over photos and video (dim bright media about 35% beneath it); `"tinted"` (more frost) over dense daylight typography. |
-| `shapeProfile` | `"circle"` (default), `"c2squircle"`, `"squircle"` | Keep `"circle"` by default (natively fold-free `minJ ≈ 0.36`); pick `"c2squircle"` for a tighter Apple shoulder (fold-clamped at `minJ = 0.25`). |
-| `refraction` | `0..1.3` (default `1.0`) | `1.0` matches physical Schott N-BK7 (`n_d = 1.5168`). Reduce toward `0.5` for calmer secondary surfaces. |
-| `dispersion` | `0..1` (default `0.62`) | Controls lifted-loupe spectral prism spread (`~1.12 px` at `0.62`); resting bars stay dispersion-free (`0`) for legibility. |
-| `frost` | `0..16` CSS px | `1.4` for `"regular"`, `0.8` for `"clear"`, `6.0` for `"tinted"`. Avoid heavy blur (> 12 px) that erases bezel refraction. |
-| `interactive` | `boolean` (default `true`) | Enables touch-point illumination, press compression, and gelatinous pull/stretch on pointer input. |
-| `motion` | `{ preset?: "snappy" \| "smooth" \| "bouncy", response?, bounce?, elasticity? }` | Tunes the SwiftUI spring feel across `<GlassStage>` or per component: `"snappy"` (default), `"smooth"` (no overshoot), or `"bouncy"` (playful liquid). Set `elasticity: 0` for rigid glass with no pull or stretch. |
-| `adaptiveContrast` | `boolean` (default `true`) | Adapts foreground color and capsule scrim to maintain `≥ 4.5:1` WCAG AA contrast as dark and light content scrolls behind glass. |
-| `engine` | `"auto"` (default), `"html-in-canvas"`, `"svg-backdrop"`, `"svg-content"`, `"gpu-scene"`, `"frost"` | Leave `"auto"` in production so every browser gets its fastest verified tier. Pass `"gpu-scene"` in Chromium/Electron if you want the same WebGL2 GPU scene & worker renderer everywhere. |
-| `proMotion120Hz` | `boolean` (default `false`, on `<GlassStage>`) | Opt-in iOS / iPadOS ProMotion 120 Hz pacing while glass moves or scrolls (auto-sleeps at rest, ignored under reduced motion). |
+| `GlassButton` | Action or link | `size` (`"sm" \| "md" \| "lg"`), `leadingIcon`, `trailingIcon`, `iconOnly` (requires `aria-label` or `aria-labelledby`), `href` (`target`, `rel`), `prominent` (the one main action of a view, in `--lgw-accent`), `disabled`. |
+| `GlassMenu` | `role="menu"` | Pours out of its button. Root: `open`/`defaultOpen`/`onOpenChange`, `onClosed` (run route changes here so closing stays smooth), `align` (`"auto" \| "start" \| "center" \| "end"`), `glassTrigger`, `cornerRadius` (`28`), `jelly`, `morphBlur`. Subcomponents: `Trigger` (`icon`, `iconOnly`, `size`), `Content` (`sideOffset`), `Item` (`icon`, `shortcut`, `destructive`, `keepOpen`, `onSelect`), `Label`, `Separator`. |
+| `GlassContextMenu` | `role="menu"` | The menu of something on the page, where people right-click it, press and hold, or use the menu key. Root: `onOpenChange`, `onClosed`, `disabled` (the browser's own menu stays), `cornerRadius`, `jelly`, `morphBlur`. Subcomponents: `Trigger` (a `<div>` around what it is about), `Content` (`aria-label`), and `Item`, `Label`, `Separator` as in `GlassMenu`. Everything on it has to be somewhere else as well. |
+| `GlassToolbar` | `role="toolbar"` | Row of actions. `GlassToolbar.Group` is one piece of glass for related `GlassButton`, `GlassMenu` and `GlassPopover` triggers, which have none of their own in it. `GlassToolbar.Spacer` pushes what follows to the other end. Three groups at most; put the one `prominent` button outside of them. `aria-pressed` marks a button as switched on. |
+| `GlassPopover` | `role="dialog"` | Pours out of its button and holds controls: `GlassSwitch`, `GlassSlider`, fields, text. Root props as `GlassMenu`. Subcomponents: `Trigger` (`icon`, `iconOnly`, `size`), `Content` (`aria-label`), `Close` (a button; `prominent`). For a list of actions use `GlassMenu`. |
+| `GlassAlert` | `role="alertdialog"` | `open`, `onOpenChange`, `onClosed`, `title`, `message`. Children: `GlassAlert.Cancel` and `GlassAlert.Action` (`prominent` or `destructive`, `onClick`), three at most. Always give a destructive one a `Cancel`. Only for what the page can't go on without. |
+| `GlassActionSheet` | `role="dialog"` | The choices an action has, out of the button that starts it. Root props as `GlassMenu`. Subcomponents: `Trigger`, `Content` (`title`, `message`), `Action` (`destructive`, `onClick`), `Cancel`. Two to four buttons; the destructive one goes to the top and `Cancel` to the bottom by themselves. For what people didn't ask for use `GlassAlert`. |
+| `GlassSheet` | `role="dialog"` | A task beside its page, up from the bottom and pulled by a finger. `open`, `onOpenChange`, `onClosed`, `title`, `action` (a button beside the title), `detents` (`["medium", "large"]`; also `"content"` or a share of the window), `detent`/`defaultDetent`/`onDetentChange`, `closeLabel`, `handleLabel`. To ask before it closes, leave `open` as it is in `onOpenChange` and show a `GlassAlert`. |
+| `GlassSidebar` | `role="dialog"` with a `<nav>` | Every page of an app, over the page on small screens. Root props as `GlassMenu`, plus `onNavigate(href, { replace })` (hand it to the router: it is called once the panel is out of sight) and `closeOnBack`. Subcomponents: `Trigger`, `Content`, `Section` (`title`), `Item` (`href`, `icon`, `current`, `disabled`). In a wide window show a plain list beside the content instead. |
+| `GlassSearchField` | `role="search"` | `value`/`defaultValue`/`onValueChange`, `onSearch`, `onCancel`, `onActiveChange`, `size` (`"md" \| "lg"`), `align` (`"start" \| "center" \| "end"`), `collapsible` (round until used, as beside a tab bar), `clearLabel`, `cancelLabel`. It grows into the element around it. `--lgw-search-width` (`240px`) is its width at rest. |
+| `GlassTabBar` | `role="tablist"` | App-level navigation. `items` (`id`, `label`, `icon` or `(active) => icon`, `activeIcon`, `ariaLabel`), `value`, `onChange`, `size` (`"compact" \| "icons" \| "text"`), `activePill` (`"refracting-loupe" \| "tint" \| "solid"`), `parkedLoupe`, `minimizeOnScroll` (folds to the current tab while people scroll down), `accessory` (what goes with every tab, such as the song that is playing: above the bar, beside it while that is folded). |
+| `GlassPageControl` | `role="slider"` | Dots for the pages of a list. `count`, `page` (from `0`)/`defaultPage`/`onPageChange(page, { scrubbing })` (show the page without an animation while `scrubbing`), `background` (`"automatic" \| "prominent"`), `pageText`. Shows eleven dots at most. |
+| `GlassSegmentedControl` | `role="radiogroup"` | Choice between 2 to 5 views or settings. `items`, `value`, `onChange`, `size` (`"sm" \| "md"`). |
+| `GlassSelect` | `role="combobox"` with a `listbox` | One of several options, more than fit in a `GlassSegmentedControl`. `items` (`id`, `label`, `icon`, `disabled`), `value`/`defaultValue`/`onChange`, `placeholder`, `name` (form submission and reset), `size`, `disabled`, and the panel's props as in `GlassMenu`. Name it with `<label htmlFor>` and `id`, or `aria-label`. |
+| `GlassStepper` | `role="spinbutton"` | Makes a number smaller or larger, on and on while a button is held. `value`/`defaultValue`/`onValueChange`, `min`, `max`, `step` (`1`; ten times as far with Shift), `name`, `decrementLabel`, `incrementLabel`, `disabled`. It doesn't show the number: put an `<output>` next to it. |
+| `GlassSwitch` | `role="switch"` | `checked`/`defaultChecked`/`onCheckedChange`, `name`/`value` (form submission and reset), `onIcon`, `offIcon`, `disabled`. |
+| `GlassSlider` | `role="slider"` | `value`/`onValueChange`, `min` (`0`), `max` (`1`), `step`, `minIcon`/`maxIcon`, `onMinIconClick`/`onMaxIconClick`, `minIconLabel`/`maxIconLabel`, `ticks` (`true` for every step, or a list of values), `disabled`. |
+| `GlassScrollEdge` | Decoration | Progressive blur and fade at `"top"` or `"bottom"`. `height` (`112`), `fadeDistance` (`72`), `tintColor` (`"var(--bg, #faf8f4)"`), `alwaysVisible`. Place with `position: absolute` next to a custom scroller to track it. |
 
-### Motion Reference on Built-In Components
+The thumbs of `GlassSwitch` and `GlassSlider` are solid at rest and turn to glass while pressed or dragged, matching iOS.
 
-The shipped components (`GlassTabBar`, `GlassOrb`, `GlassButton`, `GlassSwitch`, `GlassSlider`, `GlassSurface`) already implement Apple-style Liquid Glass motion and serve as the reference behavior when building custom controls:
+## Material Props
 
-- **Touch illumination & press yield:** Pressing illuminates glass at the pointer on every optical tier, gently compresses the surface, and yields elastically toward small drags (`GlassSurface`, `GlassOrb`, `GlassButton`), scaled by size so wide bars stay steady.
-- **Velocity stretch, momentum & interruption:** Dragging or flicking `GlassTabBar`, `GlassSwitch`, and `GlassSlider` stretches along the travel axis, projects flick velocity on release, rubber-bands softly past track edges, and carries live velocity when interrupted mid-flight.
-- **Restraint & accessibility:** Keyboard navigation stays crisp with no bounce or lifted lens, and `prefers-reduced-motion` switches to calm transitions automatically: no bounce, lift or stretch, while selections still slide on a spring that doesn't overshoot. Tune motion through the `motion` prop instead of wrapping glass in competing CSS `transform` transitions.
+Accepted by every control except `GlassScrollEdge`.
 
-## Grouping for `smin` Liquid Meniscus Fusion
-
-To make sibling surfaces fuse and split like real liquid droplets:
-
-1. Place up to 8 sibling `<GlassTabBar>`, `<GlassOrb>`, `<GlassButton>`, or `<GlassSurface>` elements inside one `<GlassContainer id="nav" mergeRadius={22}>` (supports full capsules and custom-radius `<GlassSurface radius={...}>` cards).
-2. Keep the resting gap around `14 px` (cleanly detached because `polySmin(7, 7, 22) > 0`).
-3. Toggle `merged` on `<GlassOrb>` (pulls `-11 px` to a `3 px` bridge, crossing the exact kiss threshold `gap = mergeRadius / 2 = 11 px`) to form a real full-DPR `polySmin` liquid meniscus across **every** optical tier: Tier 0 renders it in full-stage WebGL2, while Tier 1–2 render the unified Fresnel rim and analytical Gaussian contact shadow in WebGL2 at full DPR with a synchronous inline DOM `<mask>` (plus live zero-bake translating Snell refraction during spring motion in Tier 1).
-4. Add `<GlassScrollEdge position="bottom" />` for an iOS progressive-blur scroll edge that fades automatically as content reaches the scroll boundary. Set `tintColor` to the page background when using a custom surface.
-5. Stay within the glass budget below.
-
-## Glass Budget per Stage
-
-Tier 0 (`html-in-canvas`) draws every glass element of a `<GlassStage>` in one WebGL2 pass with fixed-size arrays. Past these limits it does not warn; the extra glass is simply not drawn there:
-
-| Budget | Limit | What counts |
+| Prop | Values & Default | Guidance |
 | --- | --- | --- |
-| Glass surfaces | 8 (`MAX_HIC_SURFACES`) | Each `GlassTabBar`, `GlassOrb`, `GlassButton`, `GlassSurface`, `GlassSwitch` and `GlassSlider` is one. |
-| Lifted lenses | 4 (`MAX_HIC_LOUPES`) | Each `GlassTabBar`, `GlassSwitch` and `GlassSlider` owns one (its moving pill or lifted thumb). A fifth such control loses its lens. |
-| Fusion groups | 3 | Each `GlassContainer` takes a group. A fourth container shares group 3 with the third, so their surfaces fuse into each other. |
+| `variant` | `"regular"` (default), `"clear"`, `"tinted"` | `"regular"` almost everywhere. `"clear"` only over rich photos or video (add a ~35% dark dimming layer on bright media). `"tinted"` over dense daylight text. |
+| `shapeProfile` | `"circle"` (default), `"c2squircle"`, `"squircle"` | Curve of the bezel. Squircles stay flatter through the interior and bend tighter at the edge. |
+| `refraction` | `0..1.3` (default `1.0`) | Edge bend strength. Lower toward `0.5` for quieter controls. |
+| `dispersion` | `0..1` (default `0.62`) | Prism edge fringes on lifted droplets. |
+| `frost` | `0..40` CSS px | Backdrop blur: `2.5` for `"regular"`, `0.5` for `"clear"`, `9.5` for `"tinted"`. |
+| `interactive` | `boolean` (default `true`) | Swells, yields, and lights up under touch or pointer input. |
+| `motion` | `{ preset?: "snappy" \| "smooth" \| "bouncy", response?, bounce?, elasticity? }` | `response` (`0.5` s) sets spring pace, `bounce` (`0.15`) sets overshoot, `elasticity` (`1`) scales gelatinous drag stretch. |
+| `adaptiveContrast` | `boolean` (default `true`) | Meters the backdrop and flips text polarity with a minimal scrim to hold 4.5:1 WCAG AA. Keep on over scrolling or mixed content. |
+| `optics` | `GlassOpticsOverride` | Fine control over bezel, tint, lighting, rim, and shadow. See `references/optical-reference.md`. |
+| `engine` | `"auto"` (default), `"webgl2"`, `"frost"` | Leave at `"auto"`. |
 
-A tab bar, a search orb, two switches and a slider is 5 surfaces and 4 lenses: the whole budget for lenses. Split larger screens across views or stages rather than adding more glass.
+## Placement & Styling Rules
 
-## Stage Layout
+- `GlassScrollEdge` sits at `z-index: 45`; pin floating controls above it (for example `zIndex: 60`) and pair bars with `GlassScrollEdge` where page content scrolls underneath.
+- Center floating controls with `left: 50%`, `translate: -50% 0` (not `transform`), and `width: max-content`. Without `width: max-content` a centered bar only gets half the viewport width on a phone.
+- Add `data-lgw-ignore` to overlays of your own that sit on top of glass (toasts, drawers), or the glass will treat them as backdrop content. The library's own panels do that themselves.
+- A `GlassButton` on a popover, an alert or a sheet is filled instead of glass, and so are tab bars, search fields and segmented controls on a sheet, because glass never lies on glass. Don't put other panes of glass there.
+- Cross-origin images and video need CORS headers and `crossOrigin="anonymous"`. Pixels the browser won't let a canvas read (including `<iframe>`) fall back to CSS frosted glass automatically.
+- Never add custom `background`, `border`, `box-shadow`, or `backdrop-filter` to glass controls, and never wrap them in competing `transform` or layout (`width`, `height`, `top`, `left`) transitions. Tint via `optics.tintColor` and `optics.bodyOpacity`.
 
-`<GlassStage>` (`fullscreen` defaults to `true`) lays out differently on Tier 0 than on the other tiers, and `<GlassStage.Chrome>` positions nothing on any of them:
+## Icons
 
-- **Tiers 1–3:** the stage is an ordinary block. The window scrolls, and `<GlassStage.Chrome>` sits after the page content, so unpositioned controls end up at the bottom of the page instead of floating over it.
-- **Tier 0:** the stage draws into a fixed, viewport-sized canvas. Its scene is its own scroll container, and the chrome sits in a viewport-sized layer above it.
+Pass icons from whatever library the app already uses (Lucide, Phosphor, Heroicons, Tabler, or inline `<svg>`) with no explicit size prop: each slot sizes its `<svg>` automatically (17 px in tabs, menu rows, and sliders; 15 px in segmented controls and small buttons; 19 px in large buttons; 20 px in icon-only buttons and icon-only tabs; 12 px in switches). Override with `--lgw-icon-size` (or `auto` to keep the icon's own size). For non-React or serializable data, pass a `GlassIconDescriptor` (`{ kind: "svg" | "path" | "mask", ... }`).
 
-So, as in the example above:
+## Accessibility
 
-- Inside `<GlassStage.Chrome>`, add one viewport layer: `position: fixed; inset: 0; pointer-events: none`, switched to `position: absolute` when `onTierChange` reports `"html-in-canvas"`. Glass components turn pointer events back on for themselves.
-- Place each control in that layer with `position: absolute`. To center one, use `left: 50%` with `translate: -50% 0`, not `transform`: `GlassOrb` and `GlassButton` write `transform` themselves while they animate.
-- Keep `<GlassStage.Chrome>` a direct child of `<GlassStage>`. The stage looks for it among its direct children only, so inside a fragment, a wrapper element or another component it is treated as page content.
-- Use `fullscreen={false}` only for an in-flow demo or preview box inside a normal page.
+- Provide `aria-label` (or `aria-labelledby`) on icon-only buttons, switches, and sliders.
+- Keep touch targets at least 44x44 px and preserve visible `:focus-visible` outlines.
+- Never override the library's `prefers-reduced-motion`, `prefers-reduced-transparency`, `prefers-contrast: more`, or `forced-colors` media queries.
 
-## Progressive Enhancement Tiers (`engine="auto"`)
+## 120 Hz on ProMotion Devices
 
-| Tier | Engine | Target Browsers | Optical Pipeline |
-| --- | --- | --- | --- |
-| **Tier 0** | `html-in-canvas` | Chrome 157+ (`<canvas content="drawable">`) | Float32 WebGL2, 11-band Cauchy `n(λ)`, `polySmin` fusion + saddle damping, 4× Fresnel, 0 ms PNG bakes |
-| **Tier 1** | `svg-backdrop` | Chromium (`backdrop-filter: url()`) | 1-tap linear `feDisplacementMap` fast-path + full-DPR WebGL2 `polySmin` union surface with synchronous inline `<mask>` & zero-bake motion refraction |
-| **Tier 2** | `svg-content` / `gpu-scene` | Safari, iOS, Firefox (or opt-in Electron/Chromium) | Retained WebGL2 GPU scene & inline Web Worker (with automatic main-thread fallback on iOS 16 / strict CSP) for `<GlassStage>` scenes and up to 8 fused `<GlassContainer>` shapes + real-alpha masks and lifted loupe refraction |
-| **Tier 3** | `frost` | Reduced transparency / high contrast / forced colors | Opaque high-contrast accessible DOM surfaces with full keyboard & ARIA parity |
-
-### Bending Standalone Media on Tier 2 (`data-lgw-backdrop`)
-
-Inside `<GlassStage>`, Safari, iOS, and Firefox automatically refract the scene behind glass controls with zero extra attributes. When placing a standalone `<GlassSurface>` outside `<GlassStage>` over an `<img>`, `<video>`, or `<canvas>`, add `data-lgw-backdrop=""` to the media element:
+Opt in on iPhones and iPads with `acquireProMotion120Hz()`, which returns a cleanup function. It activates only during glass motion or scroll and automatically stays off under `prefers-reduced-motion: reduce`:
 
 ```tsx
-<img data-lgw-backdrop="" src="/cover.jpg" alt="" />
+useEffect(() => acquireProMotion120Hz(), []);
 ```
 
-- Glass over ~120,000 px² stays frost-only to stay responsive on mobile devices.
-- Chromium ignores the attribute (Tier 0/1 already bend the live page directly).
+## Pure Math Entrypoint
 
-## Accessibility Rules (Non-Negotiable)
-
-Always preserve real interactive HTML inside `<GlassStage.Chrome>`:
-
-- Maintain `≥ 44×44 px` touch targets on tabs, orbs, switches, sliders, and buttons.
-- Provide `aria-label` (or associate a `<label htmlFor>` via `id` / `aria-labelledby`) on icon-only `<GlassOrb>`, `<GlassSwitch>`, and `<GlassSlider>` controls. `<GlassSwitch>` also accepts `defaultChecked`, `name`, and `value` for native HTML `<form>` submission and `form.reset()`.
-- Keep `adaptiveContrast` enabled over scrolling or variable backgrounds so text and icons maintain `≥ 4.5:1` WCAG AA contrast; annotate gradient-only or complex media cards with `data-lgw-bg-samples="r,g,b;r,g,b"` when canvas readback is unavailable.
-- Never suppress library CSS rules for `prefers-reduced-motion: reduce`, `prefers-reduced-transparency: reduce`, `prefers-contrast: more`, and `forced-colors: active`.
-- Keep keyboard navigation crisp (`snappy-no-loupe`, critically damped $\zeta = 1.0$) rather than firing playful bounce animations on arrow keys.
-
-## Critical Anti-Patterns to Reject
-
-- **Do not replace `liquid-glass-web` with generic `backdrop-filter: blur(20px)` + white border CSS.** Flat blur lacks Snell refraction, grazing Fresnel decay, and scroll-adaptive WCAG AA contrast.
-- **Do not pass `duration` or `bounce` keys to `motion/react`'s `animate()` spring objects.** Use `GLASS_SPRINGS` or `springFromDurationBounce()` from `@pavlonekrasov/liquid-glass-web/core`, which emit only `{ type: "spring", stiffness, damping, mass: 1 }`.
-- **Do not place a multi-tap `feDisplacementMap` DAG inside Chromium `backdrop-filter: url(#...)`.** Chromium Skia falls off the GPU fast-path and stalls ~450 ms/frame. Use Tier 1's 1-tap linear path or Tier 0 WebGL2.
-- **Do not mutate `<feDisplacementMap scale>` per frame during springs** or animate `background-color` on `::before` when `-webkit-mask-box-image` is active.
-- **Do not apply CSS `filter: saturate(...)` to a full-viewport animated backdrop canvas** behind multiple `backdrop-filter` glass controls.
-- **Do not add an opaque `H₀ > 0` elevation step or uniform 1 px white `ambientRim` wireframe ring** in custom shaders.
-
-## Pure Core Math Entrypoint
-
-Import zero-DOM physics helpers directly from `@pavlonekrasov/liquid-glass-web/core` in Node tests, Web Workers, or Server Components:
+`@pavlonekrasov/liquid-glass-web/core` has zero React or DOM dependencies, so it runs in Node, workers, and Server Components:
 
 ```ts
 import {
+  AnalyticalSpring,
+  AnalyticalSpringSpec,
   buildClampTable,
-  cauchyIor,
-  GLASS_SPRINGS,
-  polySmin,
   resolveGlassConfig,
   solveAdaptiveLegibility,
 } from "@pavlonekrasov/liquid-glass-web/core";
 ```
 
+## Coming from Version 2
+
+| Version 2 | Version 3 |
+| --- | --- |
+| The stage component and its `Chrome` slot | Remove both. Spread material props on controls and position them with your own layout. |
+| The container that merged controls, and the plain glass surface | Remove them. App panels and cards stay solid. |
+| The orb, with `icon` | `<GlassButton iconOnly leadingIcon={…} aria-label="…" />` |
+| `proMotion120Hz` on the stage | `acquireProMotion120Hz()` |
+| `onDiagnostics`, the `<head>` script, the `/controllers` entry | Remove them. |
+| `motion` peer dependency | Uninstall if nothing else uses it. |
+
 ## Additional Resources
 
-### Reference Files
-
-For optical equations, browser compositor pitfalls, and custom `optics` tuning keys, consult:
-- **`references/optical-reference.md`**: Snell/Cauchy/Fresnel physics, Tier 0–3 compositor notes, and full `GlassOpticsOverride` specification.
+- **`references/optical-reference.md`**: Snell refraction laws, browser compositor invariants, and every key of `GlassOpticsOverride`.

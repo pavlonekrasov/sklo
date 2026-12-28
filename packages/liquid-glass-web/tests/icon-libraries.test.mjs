@@ -14,7 +14,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(here, "..");
 const webSrc = path.resolve(here, "../../../apps/web/src");
 const read = (p) => readFileSync(p, "utf8").replace(/\r\n/g, "\n");
-const css = read(path.join(pkgRoot, "src/styles/styles.css"));
+const css = read(path.join(pkgRoot, "src/styles/styles.css")).replace(/\/\*[\s\S]*?\*\//g, "");
 
 test("the package ships no icon pack: no ./icons entry, no src/icons, no icons build entry", () => {
   const pkg = JSON.parse(read(path.join(pkgRoot, "package.json")));
@@ -26,31 +26,23 @@ test("the package ships no icon pack: no ./icons entry, no src/icons, no icons b
   }
 });
 
-/** The declarations of the rule whose selector is exactly `selector`, or null. */
-function rule(selector) {
-  const at = css.indexOf(`${selector} {`);
-  if (at < 0) return null;
-  return css.slice(at + selector.length + 2, css.indexOf("}", at)).trim().replace(/\s+/g, " ");
-}
-
-test("every icon slot fits any <svg> child to --lgw-icon-size, at zero specificity, with the slot's default", () => {
-  const fits = [
-    [":where(.lgw-tab__icon, .lgw-button__icon, .lgw-slider__icon, .lgw-slider__icon-glyph) > :where(svg)", "17px"],
-    [":where(.lgw-tabbar--icons .lgw-tab__icon, .lgw-orb__icon) > :where(svg)", "20px"],
-    [":where(.lgw-button--sm .lgw-button__icon) > :where(svg)", "15px"],
-    [":where(.lgw-button--lg .lgw-button__icon) > :where(svg)", "19px"],
-    [":where(.lgw-switch__glyph) > :where(svg)", "12px"],
-  ];
-  let last = -1;
-  for (const [selector, size] of fits) {
-    assert.equal(rule(selector), `width: var(--lgw-icon-size, ${size}); height: var(--lgw-icon-size, ${size});`, selector);
-    // Equal (zero) specificity: the size variants must come after the general rule to win.
-    const at = css.indexOf(`${selector} {`);
-    assert.ok(at > last, `${selector} is out of order`);
-    last = at;
+test("every icon slot sizes any <svg> in it to --lgw-icon-size, and lets a class on that svg win", () => {
+  const sizes = "width: var(--lgw-icon-size, var(--lgw-slot)); height: var(--lgw-icon-size, var(--lgw-slot));";
+  const [, selectors] = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, , body]) => body.trim().replace(/\s+/g, " ") === sizes);
+  const slots = [".lgw-tab__icon", ".lgw-segment__icon", ".lgw-button__icon", ".lgw-menu__item-icon", ".lgw-slider__icon", ".lgw-slider__icon-glyph", ".lgw-switch__glyph"];
+  const [strong, weak] = [selectors.replace(/:where\([^)]*\) > :where\(svg\)/g, ""), [...selectors.matchAll(/:where\(([^)]*)\) > :where\(svg\)/g)]];
+  const anySvg = weak.flatMap(([, list]) => list.split(", "));
+  for (const slot of slots) {
+    assert.ok(anySvg.includes(slot), `${slot} sizes any svg, at zero specificity`);
+    assert.ok(strong.includes(`${slot} > .lgw-icon`), `${slot} sizes an icon of the library`);
   }
-  // Descriptor icons keep their own rules, with the same defaults.
-  assert.match(css, /\.lgw-tab__icon > \.lgw-icon \{\s*width: var\(--lgw-icon-size, 17px\);/);
+  // Each slot has a size of its own, and the larger and smaller controls come after it.
+  const given = [...css.matchAll(/([^{}]+)\{ --lgw-slot: (\d+)px; \}/g)].map(([, list, px]) => [list.trim(), Number(px)]);
+  const size = (selector) => given.findLast(([list]) => list.split(/,\s*/).includes(selector))?.[1];
+  assert.deepEqual(
+    [".lgw-tab__icon", ".lgw-tabbar--icons .lgw-tab__icon", ".lgw-segment__icon", ".lgw-button--sm .lgw-button__icon", ".lgw-button--lg .lgw-button__icon", ".lgw-button--icon-only .lgw-button__icon", ".lgw-switch__glyph"].map(size),
+    [17, 20, 15, 15, 19, 20, 12],
+  );
   assert.doesNotMatch(css, /\[stroke-width="1\.9"\]/, "stroke belongs to the icon library");
 });
 
@@ -60,10 +52,7 @@ test("the site has no DialKit icon controls and no icon pack modules", () => {
   }
   const lab = read(path.join(webSrc, "components/MaterialLab.tsx"));
   assert.doesNotMatch(lab, /\bIcons: \{|iconsFolder|type: "image"/, "the lab's DialKit panel has no Icons folder");
-  const docsWorkbench = path.join(webSrc, "components/docs/ComponentWorkbench.tsx");
-  const workbench = existsSync(docsWorkbench)
-    ? docsWorkbench
-    : path.join(webSrc, "components/studies/ComponentWorkbench.tsx");
+  const workbench = path.join(webSrc, "components/docs/ComponentWorkbench.tsx");
   if (existsSync(workbench)) {
     assert.doesNotMatch(read(workbench), /\bIcons: \{|iconsFolder|type: "image"/, "the docs workbench has no Icons folder");
   }
@@ -86,7 +75,7 @@ test("README icon recipes for every library compile in each slot against dist/ a
   const snippets = rows.map(([library, imp, icon], i) => [
     `readme-recipe-${i}`,
     `import { useState } from "react";
-import { GlassButton, GlassOrb, GlassSlider, GlassStage, GlassSwitch, GlassTabBar } from "@pavlonekrasov/liquid-glass-web";
+import { GlassButton, GlassSlider, GlassSwitch, GlassTabBar } from "@pavlonekrasov/liquid-glass-web";
 ${imp}
 
 // ${library}
@@ -95,13 +84,13 @@ export function Recipe() {
   const [on, setOn] = useState(false);
   const [level, setLevel] = useState(0.5);
   return (
-    <GlassStage>
+    <>
       <GlassTabBar value={tab} onChange={setTab} items={[{ id: "home", label: "Home", icon: ${icon} }]} />
-      <GlassOrb aria-label="Home" icon={${icon}} />
+      <GlassButton iconOnly aria-label="Home" leadingIcon={${icon}} />
       <GlassButton leadingIcon={${icon}}>Home</GlassButton>
       <GlassSwitch checked={on} onCheckedChange={setOn} aria-label="Home" onIcon={${icon}} />
       <GlassSlider value={level} onValueChange={setLevel} aria-label="Level" minIcon={${icon}} />
-    </GlassStage>
+    </>
   );
 }
 `,
@@ -114,15 +103,15 @@ export function Recipe() {
   snippets.push([
     "readme-icons-block",
     `import { useState } from "react";
-import { GlassOrb, GlassStage, GlassTabBar } from "@pavlonekrasov/liquid-glass-web";
+import { GlassButton, GlassTabBar } from "@pavlonekrasov/liquid-glass-web";
 ${imports}
 
 export function Demo() {
   const [tab, setTab] = useState("home");
   return (
-    <GlassStage>
+    <>
 ${jsx}
-    </GlassStage>
+    </>
   );
 }
 `,

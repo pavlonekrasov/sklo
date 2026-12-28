@@ -7,54 +7,11 @@ import { svgXssPayloads } from "./fixtures/svg-xss.mjs";
 
 const {
   GLASS_ICON_MAX_SVG_BYTES,
-  createGlassIconElement,
   isGlassIconDescriptor,
   isSafeGlassIconMaskSrc,
   renderGlassIconToString,
-  resolveGlassIconSlot,
   sanitizeSvgMarkup,
 } = icon;
-
-// ---- A tiny DOM, just enough for createGlassIconElement, with an outerHTML that serialises like
-// renderGlassIconToString (attributes in insertion order, `style` from setProperty calls).
-function fakeDocument() {
-  class Node {
-    constructor(name, ns) {
-      this.localName = name;
-      this.namespaceURI = ns;
-      this.attrs = [];
-      this.children = [];
-      const styles = [];
-      this.style = { setProperty: (p, v) => styles.push(`${p}:${v}`) };
-      this.styleText = () => styles.join(";");
-    }
-    setAttribute(n, v) {
-      const i = this.attrs.findIndex(([k]) => k === n);
-      if (i >= 0) this.attrs[i] = [n, String(v)];
-      else this.attrs.push([n, String(v)]);
-    }
-    setAttributeNS(_ns, n, v) {
-      this.setAttribute(n, v);
-    }
-    appendChild(c) {
-      this.children.push(c);
-      return c;
-    }
-    get outerHTML() {
-      const esc = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-      const attrs = [...this.attrs];
-      if (this.styleText()) attrs.push(["style", this.styleText()]);
-      const a = attrs.map(([k, v]) => ` ${k}="${esc(v)}"`).join("");
-      const inner = this.children.map((c) => (typeof c.text === "string" ? esc(c.text) : c.outerHTML)).join("");
-      return `<${this.localName}${a}>${inner}</${this.localName}>`;
-    }
-  }
-  return {
-    createElementNS: (ns, name) => new Node(name, ns),
-    createElement: (name) => new Node(name, "http://www.w3.org/1999/xhtml"),
-    createTextNode: (text) => ({ text }),
-  };
-}
 
 const GRADIENT_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
   <defs>
@@ -215,23 +172,6 @@ test("mask descriptors paint an alpha mask (W1) with both prefixed and standard 
   assert.equal(isSafeGlassIconMaskSrc("https://cdn.example/icon.svg"), true);
 });
 
-test("createGlassIconElement builds the same tree the string renderer emits", () => {
-  const doc = fakeDocument();
-  const cases = [
-    [{ kind: "path", d: ["M3 12h18", "M12 3v18"] }, { size: 20 }],
-    [{ kind: "svg", svg: GRADIENT_ICON }, { idScope: "s1" }],
-    [{ kind: "svg", svg: "<svg><title>a &amp; b</title><path d='M0 0'/></svg>" }, {}],
-    [{ kind: "mask", src: "https://cdn.example/icon.svg" }, { size: 17 }],
-  ];
-  for (const [desc, opts] of cases) {
-    const el = createGlassIconElement(doc, desc, opts);
-    assert.ok(el, JSON.stringify(desc));
-    assert.equal(el.outerHTML.replace(/\s+xmlns(:xlink)?="[^"]*"/g, ""), renderGlassIconToString(desc, opts).replace(/\s+xmlns(:xlink)?="[^"]*"/g, ""));
-  }
-  assert.equal(createGlassIconElement(doc, { kind: "mask", src: "javascript:alert(1)" }), null);
-  assert.equal(createGlassIconElement(doc, { kind: "svg", svg: "<div/>" }), null);
-});
-
 test("isGlassIconDescriptor tells descriptors from React nodes", () => {
   assert.equal(isGlassIconDescriptor({ kind: "path", d: "M0 0" }), true);
   assert.equal(isGlassIconDescriptor({ kind: "svg", svg: "<svg/>" }), true);
@@ -239,13 +179,10 @@ test("isGlassIconDescriptor tells descriptors from React nodes", () => {
   for (const notOne of [null, undefined, "M0 0", 3, [], [{ kind: "path", d: "M0 0" }], { kind: "path" }, { kind: "emoji" }, { $$typeof: Symbol.for("react.element"), kind: "path", d: "M0 0", props: {} }]) {
     assert.equal(isGlassIconDescriptor(notOne), false, String(notOne));
   }
-  assert.deepEqual(resolveGlassIconSlot((s) => ({ kind: "path", d: s.active ? "M1 1" : "M0 0" }), { active: true }), { kind: "path", d: "M1 1" });
-  assert.equal(resolveGlassIconSlot(() => null, { active: false }), null);
-  assert.equal(resolveGlassIconSlot(undefined, { active: false }), null);
 });
 
 test("the icon API ships from ./core with no DOM touched at import", () => {
-  for (const name of ["renderGlassIconToString", "createGlassIconElement", "sanitizeSvgMarkup", "isGlassIconDescriptor", "resolveGlassIconSlot", "isSafeGlassIconMaskSrc", "GLASS_ICON_MAX_SVG_BYTES"]) {
+  for (const name of ["renderGlassIconToString", "sanitizeSvgMarkup", "isGlassIconDescriptor", "isSafeGlassIconMaskSrc", "GLASS_ICON_MAX_SVG_BYTES"]) {
     assert.ok(name in core, `./core exports ${name}`);
   }
   assert.equal(typeof globalThis.document, "undefined", "this test runs without a DOM, so import didn't need one");

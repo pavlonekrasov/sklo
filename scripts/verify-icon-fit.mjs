@@ -4,8 +4,8 @@
 // would, puts the markup and dist/styles.css in a page, and measures each <svg>'s box:
 //
 //  Fit:       Lucide (width="24"), Tabler (width="24"), Phosphor (width="1em") and Heroicons (no size at
-//             all) draw at the slot's size ± 0.5 px: 17 tab, 20 tab in the icons bar, 20 orb,
-//             15/17/19 button sm/md/lg, 17 slider, 12 switch.
+//             all) draw at the slot's size ± 0.5 px: 17 tab, 20 tab in the icons bar, 15 segment,
+//             15/17/19 button sm/md/lg, 20 round button, 17 slider, 12 switch.
 //  Resize:    --lgw-icon-size: 22px on the component draws every library's icon at 22.
 //  Opt out:   --lgw-icon-size: auto gives Lucide and Tabler back their own 24 px.
 //  Override:  a class or an inline width on the icon still wins (the rule has zero specificity).
@@ -14,11 +14,12 @@
 // Needs `pnpm build:pkg`. No server.
 // Usage: node scripts/verify-icon-fit.mjs [chromium|webkit|firefox ...]
 
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium, firefox, webkit } from "playwright";
+import { webkitPath } from "./lib/browsers.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const pkgDir = path.join(repo, "packages/liquid-glass-web");
@@ -46,7 +47,8 @@ const noop = () => {};
 const SLOTS = [
   ["tab", 17, (icon, style) => h(lgw.GlassTabBar, { items: [{ id: "a", label: "A", icon }], value: "a", onChange: noop, style })],
   ["tab-icons", 20, (icon, style) => h(lgw.GlassTabBar, { items: [{ id: "a", label: "A", icon }], value: "a", onChange: noop, size: "icons", style })],
-  ["orb", 20, (icon, style) => h(lgw.GlassOrb, { "aria-label": "A", icon, style })],
+  ["round", 20, (icon, style) => h(lgw.GlassButton, { iconOnly: true, "aria-label": "A", leadingIcon: icon, style })],
+  ["segment", 15, (icon, style) => h(lgw.GlassSegmentedControl, { items: [{ id: "a", label: "A", icon }], value: "a", onChange: noop, style })],
   ["button-sm", 15, (icon, style) => h(lgw.GlassButton, { size: "sm", leadingIcon: icon, style }, "A")],
   ["button-md", 17, (icon, style) => h(lgw.GlassButton, { leadingIcon: icon, style }, "A")],
   ["button-lg", 19, (icon, style) => h(lgw.GlassButton, { size: "lg", leadingIcon: icon, style }, "A")],
@@ -70,7 +72,7 @@ for (const [slot, , render] of SLOTS) {
 }
 const descriptor = { kind: "svg", svg: '<svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg>' };
 cases.push(["descriptor/tab", 17, SLOTS[0][2](descriptor)]);
-cases.push(["descriptor/orb", 20, SLOTS[2][2](descriptor)]);
+cases.push(["descriptor/round", 20, SLOTS[2][2](descriptor)]);
 
 const body = cases
   .map(([id, , el]) => `<div class="case" data-case="${id}">${renderToStaticMarkup(el)}</div>`)
@@ -85,10 +87,6 @@ body { margin: 0; padding: 16px; display: flex; flex-wrap: wrap; gap: 12px; alig
 </style></head><body>${body}<div class="case" data-case="font">${font}</div></body></html>`;
 
 const engines = { chromium, webkit, firefox };
-const webkitPath = [
-  process.env.WEBKIT_PATH,
-  "C:/Users/Asus/AppData/Local/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Local/ms-playwright/webkit-2370/Playwright.exe",
-].find((p) => p && existsSync(p));
 const picked = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(engines);
 
 let failures = 0;
@@ -100,7 +98,7 @@ for (const name of picked) {
     Object.fromEntries(
       [...document.querySelectorAll(".case")].map((c) => {
         const slot = c.querySelector(
-          ".lgw-tab__icon, .lgw-orb__icon, .lgw-button__icon, .lgw-slider__icon, .lgw-switch__glyph",
+          ".lgw-tab__icon, .lgw-segment__icon, .lgw-button__icon, .lgw-slider__icon, .lgw-switch__glyph",
         );
         const el = slot?.querySelector(":scope svg, :scope .font-icon, :scope .lgw-icon");
         if (!el) return [c.dataset.case, null];

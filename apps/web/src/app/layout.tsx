@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { GeistMono } from "geist/font/mono";
 import { GeistSerifRegular } from "geist/font/serif/regular";
-import { CHROMIUM_REFRACT_INIT_SCRIPT } from "@pavlonekrasov/liquid-glass-web/core";
 import "@pavlonekrasov/liquid-glass-web/styles.css";
 import { GITHUB_URL, NPM_URL, PACKAGE_VERSION, SITE_URL } from "@/lib/github";
 import { THEME_INIT_SCRIPT } from "@/lib/themeScript";
@@ -51,7 +50,7 @@ export const metadata: Metadata = {
     template: "%s — liquid-glass-web",
   },
   description:
-    "Apple's Liquid Glass material engine for the web. React primitives, controls, and an interactive Material Lab that refract and light what sits behind them in every major browser.",
+    "Apple's Liquid Glass material engine for the web. React controls that refract and light what sits behind them in every major browser, and a Material Lab to tune them in.",
   keywords: [
     "liquid glass",
     "liquid-glass-web",
@@ -76,13 +75,13 @@ export const metadata: Metadata = {
     siteName: "liquid-glass-web",
     title: "liquid-glass-web — Liquid Glass material engine for the web",
     description:
-      "React primitives, controls, and a live Material Lab that refract and light whatever is behind them, like real glass, in every major browser.",
+      "React controls that refract and light whatever is behind them, like real glass, in every major browser, and a live Material Lab.",
   },
   twitter: {
     card: "summary_large_image",
     title: "liquid-glass-web — Liquid Glass material engine for the web",
     description:
-      "Apple's Liquid Glass material engine for the web. Real refraction, liquid shape fusion, adaptive contrast, and a live Material Lab.",
+      "Apple's Liquid Glass material engine for the web. Real refraction, native spring motion, adaptive contrast, and a live Material Lab.",
   },
 };
 
@@ -92,7 +91,7 @@ const SOFTWARE_JSON_LD = {
   name: "liquid-glass-web",
   version: PACKAGE_VERSION,
   description:
-    "Apple's Liquid Glass material engine for the web: React primitives and controls that refract and light whatever is behind them across Chrome, Safari, iOS, and Firefox.",
+    "Apple's Liquid Glass material engine for the web: React controls that refract and light whatever is behind them across Chrome, Safari, iOS, and Firefox.",
   url: SITE_URL,
   codeRepository: GITHUB_URL,
   sameAs: [GITHUB_URL, NPM_URL],
@@ -114,11 +113,6 @@ export default function RootLayout({
     <html lang="en" className={fontVariables} suppressHydrationWarning>
       <head>
         <link rel="alternate" type="text/markdown" href="/llms.txt" title="LLM Documentation" />
-        <script
-          dangerouslySetInnerHTML={{
-            __html: CHROMIUM_REFRACT_INIT_SCRIPT,
-          }}
-        />
         <script
           dangerouslySetInnerHTML={{
             __html: THEME_INIT_SCRIPT,

@@ -45,7 +45,7 @@ jobs:
       # Playwright's own Firefox. Locally the scripts default to the system Firefox (moz-firefox).
       FIREFOX_CHANNEL: ""
       BASE_URL: http://127.0.0.1:3010
-      # No GPU on the runner: Chrome draws Tier 0 in software and its first /lab load takes 45 to
+      # No GPU on the runner: Chrome draws WebGL in software and its first /lab load takes 45 to
       # 49 s, past the scripts' 30 s default. Locally the default stays 30 s.
       VERIFY_TIMEOUT_MS: "120000"
     steps:
@@ -68,11 +68,21 @@ jobs:
           node scripts/serve-prod.mjs --port 3010 > serve.log 2>&1 &
           curl -sf -o /dev/null --retry 30 --retry-connrefused --retry-delay 1 "$BASE_URL/lab"
       - run: pnpm verify:icons
+      - run: pnpm verify:motion
+      - run: pnpm verify:components
+      - run: pnpm verify:panels
+      - run: pnpm verify:sidebar
+      - run: pnpm verify:choices
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: verify-output
           path: |
             dist/verify-icon-slots
+            dist/verify-motion
+            dist/verify-components
+            dist/verify-panels
+            dist/verify-sidebar
+            dist/verify-choices
             serve.log
           if-no-files-found: ignore

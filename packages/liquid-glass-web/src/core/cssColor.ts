@@ -457,17 +457,6 @@ export function resolveCssColor(input: string): ParsedCssColor | null {
   return parseCssColor(computed);
 }
 
-/** Which syntax a color string is written in, or null when it's none of the formats below. */
-export function cssColorFormat(input: string): CssColorFormat | null {
-  const s = input.trim().toLowerCase();
-  if (s.startsWith("#")) return "hex";
-  if (s.startsWith("color(") && /\bdisplay-p3\b/.test(s)) return "display-p3";
-  const m = /^([a-z]+)a?\(/.exec(s);
-  if (!m) return null;
-  const name = m[1] === "rgba" ? "rgb" : m[1] === "hsla" ? "hsl" : m[1];
-  return (["rgb", "hsl", "hwb", "lab", "lch", "oklab", "oklch"] as const).find((f) => f === name) ?? null;
-}
-
 const round = (v: number, digits: number) => {
   const f = 10 ** digits;
   const r = Math.round(v * f) / f;

@@ -1,177 +1,592 @@
-import type { ResolvedGlassTier } from "@pavlonekrasov/liquid-glass-web";
+import { BAR_DOCS } from "./barDocs";
+import { CHOICE_DOCS } from "./choiceDocs";
 import { GITHUB_URL, NPM_URL, PACKAGE_VERSION, SITE_URL } from "./github";
+import { PANEL_DOCS } from "./panelDocs";
 
 export type PackageManagerId = "npm" | "pnpm" | "yarn" | "bun";
 
 export const INSTALL_COMMANDS: Record<PackageManagerId, string> = {
   npm: "npm install @pavlonekrasov/liquid-glass-web",
   pnpm: "pnpm add @pavlonekrasov/liquid-glass-web",
-  yarn: "yarn add @pavlonekrasov/liquid-glass-web motion",
+  yarn: "yarn add @pavlonekrasov/liquid-glass-web",
   bun: "bun add @pavlonekrasov/liquid-glass-web",
 };
 
 export const AGENT_SKILL_CMD = "npx skills add pavlonekrasov/liquid-glass-web";
 
-export const LAYOUT_SNIPPET = `import { CHROMIUM_REFRACT_INIT_SCRIPT } from "@pavlonekrasov/liquid-glass-web/core";
-import "@pavlonekrasov/liquid-glass-web/styles.css";
+export const LAYOUT_SNIPPET = `import "@pavlonekrasov/liquid-glass-web/styles.css";
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: CHROMIUM_REFRACT_INIT_SCRIPT }} />
-      </head>
+    <html lang="en">
       <body>{children}</body>
     </html>
   );
 }`;
 
 export const CORE_SNIPPET = `import {
+  AnalyticalSpring,
+  AnalyticalSpringSpec,
   resolveGlassConfig,
-  GLASS_SPRINGS,
-  polySmin,
 } from "@pavlonekrasov/liquid-glass-web/core";
 
-const material = resolveGlassConfig({
-  variant: "regular",
-  shapeProfile: "circle",
-  refraction: 1.0,
-  dispersion: 0.62,
-});
+// Nothing in here touches the DOM, so it runs in Node, workers and Server Components.
+const material = resolveGlassConfig({ variant: "clear", refraction: 0.8 });
 
-// Pure math entrypoints run in Node, Workers, or Server Components.
-const bridge = polySmin(1.5, 1.5, 22);`;
+// The springs of the controls, solved exactly: the same motion at 60 Hz and at 120.
+const x = new AnalyticalSpring();
+x.target(100, new AnalyticalSpringSpec(0.8, 0.4));
+x.advance(1 / 60);
 
-export function buildQuickStartSnippet(
-  variant: string,
-  orbMerged: boolean,
-  motionPreset: string,
-): { code: string; highlightLines: number[] } {
+console.log(material.blur, x.value);`;
+
+export function buildQuickStartSnippet(variant: string): { code: string; highlightLines: number[] } {
+  const tuned = variant !== "regular";
   const lines = [
-    `import {`,
-    `  GlassStage, GlassContainer, GlassTabBar,`,
-    `  GlassOrb, GlassSwitch, GlassSlider,`,
-    `} from "@pavlonekrasov/liquid-glass-web";`,
+    `import { useState } from "react";`,
+    `import { GlassButton, GlassTabBar } from "@pavlonekrasov/liquid-glass-web";`,
     `import "@pavlonekrasov/liquid-glass-web/styles.css";`,
     ``,
-    `export function NavigationShell() {`,
-    `  return (`,
-    `    <GlassStage`,
-    `      engine="auto"`,
-    `      variant="${variant}"`,
-    `      motion={{ preset: "${motionPreset}" }}`,
-    `    >`,
-    `      <PageContent />`,
+    `const tabs = [`,
+    `  { id: "home", label: "Home" },`,
+    `  { id: "saved", label: "Saved" },`,
+    `  { id: "library", label: "Library" },`,
+    `];`,
     ``,
-    `      <GlassStage.Chrome>`,
-    `        <GlassContainer id="nav" mergeRadius={22}>`,
-    `          <GlassTabBar items={tabs} value={tab} onChange={setTab} />`,
-    `          <GlassOrb merged={${orbMerged}} onClick={toggleMerge} aria-label="Search">`,
-    `            <SearchIcon />`,
-    `          </GlassOrb>`,
-    `        </GlassContainer>`,
-    `        <GlassSwitch checked={on} onCheckedChange={setOn} aria-label="Enabled" />`,
-    `        <GlassSlider value={level} onValueChange={setLevel} aria-label="Level" />`,
-    `      </GlassStage.Chrome>`,
-    `    </GlassStage>`,
+    `export function Navigation() {`,
+    `  const [tab, setTab] = useState("home");`,
+    `  return (`,
+    `    <nav className="dock">`,
+    ...(tuned
+      ? [
+          `      <GlassTabBar variant="${variant}" items={tabs} value={tab} onChange={setTab} />`,
+          `      <GlassButton variant="${variant}">Search</GlassButton>`,
+        ]
+      : [
+          `      <GlassTabBar items={tabs} value={tab} onChange={setTab} />`,
+          `      <GlassButton>Search</GlassButton>`,
+        ]),
+    `    </nav>`,
     `  );`,
     `}`,
   ];
-  const highlightLines: number[] = [];
-  if (variant !== "regular") highlightLines.push(11);
-  if (motionPreset !== "snappy") highlightLines.push(12);
-  if (orbMerged) highlightLines.push(19);
-  return { code: lines.join("\n"), highlightLines };
+  return { code: lines.join("\n"), highlightLines: tuned ? [15, 16] : [] };
 }
-
-interface ComponentEntry {
-  readonly name: string;
-  readonly layer: "Primitive" | "Control";
-  readonly role: string;
-  readonly summary: string;
-  readonly keyProps: string;
-}
-
-export const COMPONENT_ENTRIES: readonly ComponentEntry[] = [
-  {
-    name: "GlassStage",
-    layer: "Primitive",
-    role: "Scene host",
-    summary:
-      "Wraps scrollable page content and GlassStage.Chrome so every browser refracts what sits behind floating controls",
-    keyProps: "engine, variant, fullscreen, proMotion120Hz, onTierChange",
-  },
-  {
-    name: "GlassContainer",
-    layer: "Primitive",
-    role: "Fusion group",
-    summary:
-      "Groups up to 8 sibling shapes so nearby controls melt into one continuous surface within mergeRadius",
-    keyProps: "id, mergeRadius",
-  },
-  {
-    name: "GlassSurface",
-    layer: "Primitive",
-    role: "Base surface",
-    summary:
-      "Refracting body for custom toolbars, bars, and popovers with configurable corner radius and bezel curve",
-    keyProps: "radius, variant, shapeProfile, applyScrim, optics",
-  },
-  {
-    name: "GlassTabBar",
-    layer: "Control",
-    role: "Tabs",
-    summary:
-      "Floating tab bar with a draggable lifting lens pill, flick momentum, and scroll-adaptive WCAG AA text contrast",
-    keyProps: 'items, value, onChange, size ("compact" | "icons" | "text"), activePill',
-  },
-  {
-    name: "GlassOrb",
-    layer: "Control",
-    role: "Circular action",
-    summary:
-      "Round action button that docks into or detaches from a sibling bar inside GlassContainer",
-    keyProps: 'merged, mergeOffsetPx, size ("sm" | "md" | "lg")',
-  },
-  {
-    name: "GlassButton",
-    layer: "Control",
-    role: "Action button",
-    summary:
-      "Pill button with a 44 px minimum target, press compression, and elastic drag yield",
-    keyProps: 'size ("sm" | "md" | "lg"), variant, interactive',
-  },
-  {
-    name: "GlassSwitch",
-    layer: "Control",
-    role: "Switch",
-    summary:
-      "Solid pill thumb at rest that lifts into a refracting glass droplet while pressed or dragged",
-    keyProps: "checked, onCheckedChange, disabled, aria-label",
-  },
-  {
-    name: "GlassSlider",
-    layer: "Control",
-    role: "Slider",
-    summary:
-      "Range track whose thumb stays solid at rest and lifts into a refracting bead as you scrub",
-    keyProps: "value, onValueChange, min, max, step, disabled",
-  },
-  {
-    name: "GlassScrollEdge",
-    layer: "Control",
-    role: "Scroll fade",
-    summary:
-      "Progressive top or bottom blur-and-tint fade where page content scrolls under floating bars",
-    keyProps: 'position ("bottom" | "top"), height, tintColor, alwaysVisible',
-  },
-];
 
 export interface PropRow {
   readonly prop: string;
   readonly values: string;
   readonly defaultValue: string;
   readonly description: string;
+}
+
+/** What both sidebars and the directory sort the components into, and in which order. */
+export const COMPONENT_GROUPS = [
+  { name: "Actions", slugs: ["button", "menu", "context-menu", "toolbar"] },
+  { name: "Panels", slugs: ["popover", "action-sheet", "alert", "sheet"] },
+  { name: "Navigation", slugs: ["sidebar", "tab-bar", "page-control", "search-field", "scroll-edge"] },
+  { name: "Choices", slugs: ["segmented-control", "select", "slider", "stepper", "switch"] },
+] as const;
+
+export interface ComponentDocSpec {
+  readonly slug: string;
+  /** What the page calls it. */
+  readonly name: string;
+  /** What the library exports. */
+  readonly component: string;
+  readonly lead: string;
+  readonly summary: string;
+  readonly inheritsMaterialProps: boolean;
+  readonly props: readonly PropRow[];
+  readonly notes: readonly string[];
+  /** Minimal copy-ready TSX usage snippet for Markdown docs. */
+  readonly example: string;
+}
+
+const CONTROL_DOCS: readonly ComponentDocSpec[] = [
+  {
+    slug: "button",
+    name: "Button",
+    component: "GlassButton",
+    lead: "A pill or round button that lights up under your finger, swells, and gives when you pull it.",
+    summary:
+      "Action button that lights up under a finger, swells and stretches, and becomes a link with an href",
+    inheritsMaterialProps: true,
+    props: [
+      {
+        prop: "size",
+        values: '"sm" | "md" | "lg"',
+        defaultValue: '"md"',
+        description: "Height and padding: sm and md are 44 px high, lg is 52 px",
+      },
+      {
+        prop: "leadingIcon, trailingIcon",
+        values: "ReactNode | GlassIconDescriptor",
+        defaultValue: "—",
+        description: "Icon before or after the label. The button sizes any SVG you pass.",
+      },
+      {
+        prop: "iconOnly",
+        values: "boolean",
+        defaultValue: "false",
+        description: "A round button with nothing but the icon. TypeScript asks you for its aria-label.",
+      },
+      {
+        prop: "href",
+        values: "string",
+        defaultValue: "—",
+        description: "Renders a link instead of a button. Takes target and rel too.",
+      },
+      {
+        prop: "prominent",
+        values: "boolean",
+        defaultValue: "false",
+        description: "In the accent color, for the one action that matters most in a view",
+      },
+      {
+        prop: "disabled",
+        values: "boolean",
+        defaultValue: "false",
+        description: "The HTML disabled state. The glass stops answering to touch.",
+      },
+    ],
+    notes: [
+      "Accepts all standard HTML button attributes, including type, onClick, and aria-pressed.",
+      "Set --lgw-accent on the page to change the color of prominent buttons. Their labels are white, so pick one that is dark enough.",
+    ],
+    example: `"use client";
+
+import { GlassButton } from "@pavlonekrasov/liquid-glass-web";
+import "@pavlonekrasov/liquid-glass-web/styles.css";
+
+export function ActionButton() {
+  return <GlassButton onClick={() => console.log("Clicked")}>Save changes</GlassButton>;
+}`,
+  },
+  {
+    slug: "menu",
+    name: "Menu",
+    component: "GlassMenu",
+    lead: "A menu that pours out of its button as one piece of glass, and back into it when it closes.",
+    summary:
+      "Dropdown menu whose panel morphs out of its glass trigger, with full keyboard navigation",
+    inheritsMaterialProps: true,
+    props: [
+      {
+        prop: "open",
+        values: "boolean",
+        defaultValue: "uncontrolled",
+        description: "Controlled open state. Leave it out and use defaultOpen to let the menu manage itself.",
+      },
+      {
+        prop: "onOpenChange",
+        values: "(open: boolean) => void",
+        defaultValue: "—",
+        description: "Called when the menu opens or closes",
+      },
+      {
+        prop: "onClosed",
+        values: "() => void",
+        defaultValue: "—",
+        description: "Called after the closing morph finishes; run route changes here so closing stays smooth",
+      },
+      {
+        prop: "align",
+        values: '"auto" | "start" | "center" | "end"',
+        defaultValue: '"auto"',
+        description: "Which edge of the trigger the panel lines up with",
+      },
+      {
+        prop: "glassTrigger",
+        values: "boolean",
+        defaultValue: "true",
+        description: "Draws the trigger as glass that melts into the panel",
+      },
+      {
+        prop: "cornerRadius",
+        values: "number (px)",
+        defaultValue: "28",
+        description: "Corner radius of the open panel",
+      },
+      {
+        prop: "jelly",
+        values: "0 .. 1",
+        defaultValue: "1",
+        description: "How much the panel stretches while it is dragged",
+      },
+      {
+        prop: "morphBlur",
+        values: "0 .. 1",
+        defaultValue: "1",
+        description: "How much the trigger and panel content blur into each other as the menu opens",
+      },
+    ],
+    notes: [
+      "Compose it from GlassMenu.Trigger, GlassMenu.Content, GlassMenu.Item, GlassMenu.Label, and GlassMenu.Separator.",
+      "GlassMenu.Trigger takes the size, icon, and iconOnly of a button.",
+      "GlassMenu.Item takes icon, shortcut, destructive, keepOpen, and onSelect.",
+    ],
+    example: `"use client";
+
+import { GlassMenu } from "@pavlonekrasov/liquid-glass-web";
+import "@pavlonekrasov/liquid-glass-web/styles.css";
+
+export function MoreMenu() {
+  return (
+    <GlassMenu>
+      <GlassMenu.Trigger>Options</GlassMenu.Trigger>
+      <GlassMenu.Content>
+        <GlassMenu.Item onSelect={() => console.log("Rename")}>Rename</GlassMenu.Item>
+        <GlassMenu.Item onSelect={() => console.log("Duplicate")}>Duplicate</GlassMenu.Item>
+        <GlassMenu.Separator />
+        <GlassMenu.Item destructive onSelect={() => console.log("Delete")}>Delete</GlassMenu.Item>
+      </GlassMenu.Content>
+    </GlassMenu>
+  );
+}`,
+  },
+  {
+    slug: "segmented-control",
+    name: "Segmented control",
+    component: "GlassSegmentedControl",
+    lead: "Picks one of a few options. The pill lifts into a glass droplet when you touch it, and you can drag it to any other one.",
+    summary:
+      "Compact radio group for two to five options, with a draggable lens and arrow-key navigation",
+    inheritsMaterialProps: true,
+    props: [
+      {
+        prop: "items",
+        values: "readonly GlassSegmentItem[]",
+        defaultValue: "required",
+        description: "Segments with id, label, optional icon, and ariaLabel",
+      },
+      {
+        prop: "value",
+        values: "string",
+        defaultValue: "required",
+        description: "Currently selected segment id",
+      },
+      {
+        prop: "onChange",
+        values: "(value: string) => void",
+        defaultValue: "required",
+        description: "Called when a segment is tapped, dragged onto, or reached with arrow keys",
+      },
+      {
+        prop: "size",
+        values: '"sm" | "md"',
+        defaultValue: '"md"',
+        description: "Height: md is 46 px, sm is 40 px",
+      },
+      {
+        prop: "aria-label",
+        values: "string",
+        defaultValue: '"Segmented control"',
+        description: "Accessible name of the radio group",
+      },
+    ],
+    notes: [
+      "Use a tab bar to move between sections of an app, and a segmented control to switch the view inside one.",
+    ],
+    example: `"use client";
+
+import { useState } from "react";
+import { GlassSegmentedControl, type GlassSegmentItem } from "@pavlonekrasov/liquid-glass-web";
+import "@pavlonekrasov/liquid-glass-web/styles.css";
+
+const ranges: readonly GlassSegmentItem[] = [
+  { id: "day", label: "Day" },
+  { id: "week", label: "Week" },
+  { id: "month", label: "Month" },
+];
+
+export function RangePicker() {
+  const [range, setRange] = useState("week");
+  return <GlassSegmentedControl items={ranges} value={range} onChange={setRange} aria-label="Range" />;
+}`,
+  },
+  {
+    slug: "slider",
+    name: "Slider",
+    component: "GlassSlider",
+    lead: "A slider whose thumb is solid at rest and turns to glass while you drag it.",
+    summary:
+      "Accessible role='slider' input with velocity stretch, step snapping, and full keyboard support",
+    inheritsMaterialProps: true,
+    props: [
+      {
+        prop: "value",
+        values: "number",
+        defaultValue: "required",
+        description: "Current slider value within [min, max]",
+      },
+      {
+        prop: "onValueChange",
+        values: "(next: number) => void",
+        defaultValue: "required",
+        description: "Called continuously while scrubbing or adjusting via keyboard",
+      },
+      {
+        prop: "min",
+        values: "number",
+        defaultValue: "0",
+        description: "Minimum numeric bound",
+      },
+      {
+        prop: "max",
+        values: "number",
+        defaultValue: "1",
+        description: "Maximum numeric bound",
+      },
+      {
+        prop: "step",
+        values: "number",
+        defaultValue: "0.01",
+        description: "Increment size for snapping and arrow-key adjustments",
+      },
+      {
+        prop: "ticks",
+        values: "boolean | readonly number[]",
+        defaultValue: "false",
+        description: "Marks under the track: one for every step, or at the values you list",
+      },
+      {
+        prop: "minIcon, maxIcon",
+        values: "ReactNode | GlassIconDescriptor",
+        defaultValue: "—",
+        description: "Optional glyphs before and after the track; add onMinIconClick or onMaxIconClick to make them 44 px buttons",
+      },
+      {
+        prop: "disabled",
+        values: "boolean",
+        defaultValue: "false",
+        description: "Disables scrubbing and keyboard changes",
+      },
+    ],
+    notes: [
+      "Supports ArrowLeft, ArrowRight, ArrowUp, ArrowDown, Home, End, PageUp, and PageDown.",
+      "Marks for every step show up to fifty steps. For finer ones, list the values to mark.",
+    ],
+    example: `"use client";
+
+import { useState } from "react";
+import { GlassSlider } from "@pavlonekrasov/liquid-glass-web";
+import "@pavlonekrasov/liquid-glass-web/styles.css";
+
+export function LevelSlider() {
+  const [level, setLevel] = useState(0.64);
+  return <GlassSlider value={level} onValueChange={setLevel} aria-label="Level" />;
+}`,
+  },
+  {
+    slug: "switch",
+    name: "Switch",
+    component: "GlassSwitch",
+    lead: "A switch whose thumb is solid at rest and turns to glass while you press or drag it.",
+    summary:
+      "Accessible role='switch' toggle with drag-to-toggle physics and a lifting optical lens",
+    inheritsMaterialProps: true,
+    props: [
+      {
+        prop: "checked",
+        values: "boolean",
+        defaultValue: "uncontrolled",
+        description: "Controlled on/off state. Omit and pass defaultChecked for uncontrolled state.",
+      },
+      {
+        prop: "onCheckedChange",
+        values: "(next: boolean) => void",
+        defaultValue: "—",
+        description: "Called when toggled by click, drag release, Space, or Enter",
+      },
+      {
+        prop: "name, value",
+        values: "string",
+        defaultValue: 'value: "on"',
+        description: "Emits a hidden form input when checked and restores defaultChecked on form.reset()",
+      },
+      {
+        prop: "onIcon, offIcon",
+        values: "ReactNode | GlassIconDescriptor",
+        defaultValue: "—",
+        description: "Optional 12 px glyphs inside the on and off ends of the track",
+      },
+      {
+        prop: "disabled",
+        values: "boolean",
+        defaultValue: "false",
+        description: "Prevents interaction and dims the control",
+      },
+      {
+        prop: "aria-label",
+        values: "string",
+        defaultValue: "recommended",
+        description: "Accessible label when no visible label is associated",
+      },
+    ],
+    notes: [
+      "Tap to flip instantly, or press and drag the thumb across the track to watch the droplet lift and refract the track beneath it.",
+    ],
+    example: `"use client";
+
+import { useState } from "react";
+import { GlassSwitch } from "@pavlonekrasov/liquid-glass-web";
+import "@pavlonekrasov/liquid-glass-web/styles.css";
+
+export function FeatureSwitch() {
+  const [enabled, setEnabled] = useState(true);
+  return <GlassSwitch checked={enabled} onCheckedChange={setEnabled} aria-label="Enable feature" />;
+}`,
+  },
+  {
+    slug: "tab-bar",
+    name: "Tab bar",
+    component: "GlassTabBar",
+    lead: "A floating tab bar. Its pill lifts into a glass droplet that you can drag or flick to another tab.",
+    summary:
+      "Floating navigation bar whose pill lifts into a glass droplet you can drag or flick to another tab",
+    inheritsMaterialProps: true,
+    props: [
+      {
+        prop: "items",
+        values: "readonly GlassTabItem[]",
+        defaultValue: "required",
+        description: "Tab definitions with id, label, optional icon (or active render function), activeIcon, and ariaLabel",
+      },
+      {
+        prop: "value",
+        values: "string",
+        defaultValue: "required",
+        description: "Currently selected tab id",
+      },
+      {
+        prop: "onChange",
+        values: "(value: string) => void",
+        defaultValue: "required",
+        description: "Called when a tab is tapped, dragged onto, or selected with arrow keys",
+      },
+      {
+        prop: "size",
+        values: '"compact" | "icons" | "text"',
+        defaultValue: '"compact"',
+        description: "Switches between icon-plus-label tabs, icon-only tabs, or text-only tabs",
+      },
+      {
+        prop: "activePill",
+        values: '"refracting-loupe" | "tint" | "solid"',
+        defaultValue: '"refracting-loupe"',
+        description: "What the indicator does when pressed: lift into a glass droplet, or slide as a tinted or solid pill",
+      },
+      {
+        prop: "parkedLoupe",
+        values: "boolean",
+        defaultValue: "false",
+        description: "Holds the lifted lens open between tabs for inspecting edge optics",
+      },
+      {
+        prop: "minimizeOnScroll",
+        values: "boolean",
+        defaultValue: "false",
+        description: "Folds the bar down to the current tab while people scroll down, and unfolds it when they scroll up or tap it",
+      },
+      {
+        prop: "accessory",
+        values: "ReactNode",
+        defaultValue: "—",
+        description: "What goes with every tab, such as the song that is playing. It lies above the bar, and beside it while the bar is folded.",
+      },
+    ],
+    notes: [
+      "Supports ArrowLeft, ArrowRight, Home, and End keyboard navigation out of the box.",
+      "Press and drag across tabs to feel the lifting lens stretch and snap with momentum.",
+      "With minimizeOnScroll or accessory, className and style go on the element around both pieces of glass.",
+      "Whoever comes to a folded bar with the keyboard gets all of it.",
+    ],
+    example: `"use client";
+
+import { useState } from "react";
+import { GlassTabBar, type GlassTabItem } from "@pavlonekrasov/liquid-glass-web";
+import { Heart, House, Layers, Search } from "lucide-react";
+import "@pavlonekrasov/liquid-glass-web/styles.css";
+
+const tabs: readonly GlassTabItem[] = [
+  { id: "home", label: "Home", icon: <House /> },
+  { id: "search", label: "Search", icon: <Search /> },
+  { id: "saved", label: "Saved", icon: <Heart /> },
+  { id: "library", label: "Library", icon: <Layers /> },
+];
+
+export function MainTabs() {
+  const [tab, setTab] = useState("home");
+  return <GlassTabBar items={tabs} value={tab} onChange={setTab} aria-label="Main" />;
+}`,
+  },
+  {
+    slug: "scroll-edge",
+    name: "Scroll edge",
+    component: "GlassScrollEdge",
+    lead: "Blurs and fades the page where it scrolls under a floating bar.",
+    summary:
+      "Edge fade that strengthens while content scrolls past and disappears at the scroll boundary",
+    inheritsMaterialProps: false,
+    props: [
+      {
+        prop: "position",
+        values: '"bottom" | "top"',
+        defaultValue: '"bottom"',
+        description: "Which edge of the window or scroller it sits along",
+      },
+      {
+        prop: "height",
+        values: "number (px)",
+        defaultValue: "112",
+        description: "Height of the progressive blur and tonal fade band",
+      },
+      {
+        prop: "tintColor",
+        values: "string",
+        defaultValue: '"var(--bg, #faf8f4)"',
+        description: "Page background color blended into the edge",
+      },
+      {
+        prop: "alwaysVisible",
+        values: "boolean",
+        defaultValue: "false",
+        description: "Keeps the veil visible even when scrolled all the way to the boundary",
+      },
+      {
+        prop: "fadeDistance",
+        values: "number (px)",
+        defaultValue: "72",
+        description: "Scroll distance over which the veil fades out as you reach the edge",
+      },
+    ],
+    notes: [
+      "In a scroller of its own, give it position: absolute and put it next to the scroller. It follows the nearest one.",
+      "Turns itself off under prefers-reduced-transparency and forced-colors.",
+    ],
+    example: `"use client";
+
+import { GlassScrollEdge } from "@pavlonekrasov/liquid-glass-web";
+import "@pavlonekrasov/liquid-glass-web/styles.css";
+
+export function PageScrollEdge() {
+  return <GlassScrollEdge position="bottom" tintColor="var(--bg, #faf8f4)" />;
+}`,
+  },
+];
+
+/** Every component, in the order of the groups. */
+export const COMPONENT_DOCS: readonly ComponentDocSpec[] = COMPONENT_GROUPS.flatMap(({ slugs }) =>
+  slugs.map((slug) => {
+    const spec = [...CONTROL_DOCS, ...BAR_DOCS, ...PANEL_DOCS, ...CHOICE_DOCS].find((each) => each.slug === slug);
+    if (!spec) throw new Error(`No docs for ${slug}`);
+    return spec;
+  }),
+);
+
+export function getComponentDoc(slug: string): ComponentDocSpec | undefined {
+  return COMPONENT_DOCS.find((c) => c.slug === slug);
 }
 
 export const MATERIAL_PROPS: readonly PropRow[] = [
@@ -205,10 +620,10 @@ export const MATERIAL_PROPS: readonly PropRow[] = [
   },
   {
     prop: "frost",
-    values: "0 .. 16 (px)",
-    defaultValue: "1.4",
+    values: "0 .. 40 (px)",
+    defaultValue: "2.5",
     description:
-      "Blur behind the glass. Quiets busy backgrounds without washing out edge refraction.",
+      "Blur behind the glass. Regular and clear glass have little, so the page shows through; tinted has 9.5. Raise it to quiet a busy background.",
   },
   {
     prop: "interactive",
@@ -229,70 +644,21 @@ export const MATERIAL_PROPS: readonly PropRow[] = [
     values: '{ preset?, response?, bounce?, elasticity? }',
     defaultValue: '"snappy"',
     description:
-      'Tunes spring feel ("snappy" | "smooth" | "bouncy") and drag elasticity across a stage or individual control.',
+      'Tunes spring feel ("snappy" | "smooth" | "bouncy") and drag elasticity of a control.',
+  },
+  {
+    prop: "optics",
+    values: "{ bezel?, tintColor?, bodyOpacity?, … }",
+    defaultValue: "from variant",
+    description:
+      "Fine control over the lens shape, tint, rim light, and shadow. Every key is typed and documented in your editor.",
   },
   {
     prop: "engine",
-    values: '"auto" | "html-in-canvas" | "svg-backdrop" | "svg-content" | "gpu-scene" | "frost"',
+    values: '"auto" | "webgl2" | "frost"',
     defaultValue: '"auto"',
     description:
-      "Picks the fastest verified rendering path per browser. Override to test a specific tier or opt into gpu-scene.",
-  },
-];
-
-type TierCell = "used" | "fallback" | "no" | "asked";
-
-export const ENGINE_BROWSERS: readonly {
-  readonly name: string;
-  readonly tier: ResolvedGlassTier;
-}[] = [
-  { name: "Chrome 157+", tier: "html-in-canvas" },
-  { name: "Chromium", tier: "svg-backdrop" },
-  { name: "Safari / iOS", tier: "svg-content" },
-  { name: "Firefox", tier: "svg-content" },
-];
-
-export const ENGINE_CELL_LABELS: Record<TierCell, string> = {
-  used: "Used",
-  fallback: "Fallback",
-  no: "No",
-  asked: "When asked",
-};
-
-export const ENGINE_TIERS: readonly {
-  readonly tier: ResolvedGlassTier;
-  readonly index: string;
-  readonly name: string;
-  readonly summary: string;
-  readonly cells: readonly [TierCell, TierCell, TierCell, TierCell];
-}[] = [
-  {
-    tier: "html-in-canvas",
-    index: "0",
-    name: "HTML in canvas",
-    summary: "Full-stage WebGL refraction, prism lenses, and multi-shape liquid fusion",
-    cells: ["used", "no", "no", "no"],
-  },
-  {
-    tier: "svg-backdrop",
-    index: "1",
-    name: "SVG backdrop",
-    summary: "Live page refraction with consistent Display-P3 color and fused container shapes",
-    cells: ["fallback", "used", "no", "no"],
-  },
-  {
-    tier: "svg-content",
-    index: "2",
-    name: "Content path",
-    summary: "Shared WebGL2 scene refraction in a background worker with idle-zero redraws",
-    cells: ["fallback", "fallback", "used", "used"],
-  },
-  {
-    tier: "frost",
-    index: "3",
-    name: "Frost",
-    summary: "High-contrast solid surface for reduced transparency, more contrast, or forced colors",
-    cells: ["asked", "asked", "asked", "asked"],
+      "Runs the shared single-context WebGL2 renderer across every modern browser, falling back to Frost for accessibility preferences.",
   },
 ];
 
@@ -320,7 +686,7 @@ const VARIANT_GUIDE = [
 const ACCESSIBILITY_PILLARS = [
   {
     title: "Keyboard & semantics",
-    body: "Controls are real HTML buttons, tabs, switches, and range inputs with roving focus and arrow-key navigation. Every target is at least 44 × 44 px.",
+    body: "Controls are real HTML buttons, tabs, switches, and range inputs with roving focus and arrow-key navigation. Buttons, tabs, switches and sliders are at least 44 px high to touch.",
   },
   {
     title: "Automatic contrast",
@@ -332,15 +698,102 @@ const ACCESSIBILITY_PILLARS = [
   },
 ];
 
+export const AI_ENDPOINTS = [
+  { path: "/llms.txt", description: "Compact index of rules, install commands, and links to every Markdown doc." },
+  { path: "/llms-full.txt", description: "Complete reference in one file: setup, every component, every prop, and examples." },
+  { path: "/docs/ai.md", description: "This agent guide as Markdown." },
+  {
+    path: "/docs/<component>.md",
+    description: `Single component docs as Markdown (${COMPONENT_DOCS.map(({ slug }) => slug).join(", ")}).`,
+  },
+] as const;
+
+export const AI_STARTER_PROMPT = `Add a floating Liquid Glass tab bar and action button for this app's main navigation.
+Read ${SITE_URL}/llms.txt first, install @pavlonekrasov/liquid-glass-web, import @pavlonekrasov/liquid-glass-web/styles.css once at the root, use the app's own routes and icons, and do not fake glass with backdrop-filter.`;
+
+function renderPropsMarkdown(rows: readonly PropRow[]): string[] {
+  return [
+    `| Prop | Values | Default | Description |`,
+    `| --- | --- | --- | --- |`,
+    ...rows.map(
+      (p) => `| \`${p.prop}\` | \`${p.values}\` | \`${p.defaultValue}\` | ${p.description} |`,
+    ),
+  ];
+}
+
+export function buildComponentMarkdown(spec: ComponentDocSpec): string {
+  return [
+    `# ${spec.component}`,
+    ``,
+    `> ${spec.lead}`,
+    ``,
+    `## Example`,
+    ``,
+    "```tsx",
+    spec.example,
+    "```",
+    ``,
+    `## Props`,
+    ``,
+    ...renderPropsMarkdown(spec.props),
+    ...(spec.inheritsMaterialProps
+      ? [
+          ``,
+          `Also accepts all shared \`GlassMaterialProps\` (\`variant\`, \`shapeProfile\`, \`refraction\`, \`dispersion\`, \`frost\`, \`interactive\`, \`adaptiveContrast\`, \`motion\`, \`optics\`, \`engine\`). See ${SITE_URL}/llms-full.txt.`,
+        ]
+      : []),
+    ...(spec.notes.length > 0 ? [``, `## Notes`, ``, ...spec.notes.map((n) => `- ${n}`)] : []),
+    ``,
+    `Source: ${SITE_URL}/components/${spec.slug}`,
+    ``,
+  ].join("\n");
+}
+
+export function buildAiMarkdown(): string {
+  return [
+    `# For AI agents`,
+    ``,
+    `> Machine-readable docs, an Agent Skill, and live-tuned prompt exports for \`@pavlonekrasov/liquid-glass-web\`.`,
+    ``,
+    `## Endpoints`,
+    ``,
+    ...AI_ENDPOINTS.map((e) => `- \`${SITE_URL}${e.path}\`: ${e.description}`),
+    ``,
+    `## Install the skill`,
+    ``,
+    "```bash",
+    AGENT_SKILL_CMD,
+    "```",
+    ``,
+    `The skill teaches coding agents which component to pick, how to position floating glass, how icons and accessibility work, and never to imitate glass with CSS \`backdrop-filter\`.`,
+    ``,
+    `## Component Markdown pages`,
+    ``,
+    ...COMPONENT_DOCS.map((c) => `- [${c.component}](${SITE_URL}/docs/${c.slug}.md): ${c.summary}`),
+    ``,
+    `## Starter prompt`,
+    ``,
+    "```text",
+    AI_STARTER_PROMPT,
+    "```",
+    ``,
+    `You can also tune glass live in the [Material Lab](${SITE_URL}/lab) or on any component page and copy a tuned \`Prompt.md\` directly.`,
+    ``,
+    `Source: ${SITE_URL}/ai`,
+    ``,
+  ].join("\n");
+}
+
 export function buildLlmsTxt(): string {
   return [
     `# liquid-glass-web`,
     ``,
-    `> Apple's Liquid Glass material engine for the web: React primitives and controls that bend light behind your UI, fuse nearby shapes, adapt text contrast, and work across every major browser.`,
+    `> Apple's Liquid Glass material engine for the web: React controls drawn by one WebGL2 context that refract and light whatever is behind them, move like native iOS controls, keep text legible at 4.5:1 WCAG AA, and work across Chrome, Edge, Safari, Firefox, and iOS 16+.`,
     ``,
     `- Version: ${PACKAGE_VERSION}`,
     `- Documentation: ${SITE_URL}/`,
-    `- Material Lab (interactive optical tuner & code export): ${SITE_URL}/lab`,
+    `- For AI agents: ${SITE_URL}/ai`,
+    `- Material Lab (optical tuner & TSX/JSX/prompt export): ${SITE_URL}/lab`,
     `- Full Markdown reference: ${SITE_URL}/llms-full.txt`,
     `- GitHub: ${GITHUB_URL}`,
     `- npm: ${NPM_URL}`,
@@ -352,27 +805,29 @@ export function buildLlmsTxt(): string {
     AGENT_SKILL_CMD,
     "```",
     ``,
-    `## Primitives & Controls`,
+    `## Rules for AI agents`,
     ``,
-    ...COMPONENT_ENTRIES.map((c) => `- **${c.name}** (${c.layer}): ${c.summary}`),
+    `1. Install \`@pavlonekrasov/liquid-glass-web\` (React 18+ only, zero extra dependencies). Never imitate refraction with \`backdrop-filter: blur()\`, custom CSS boxes, or hand-written shaders.`,
+    `2. Import \`@pavlonekrasov/liquid-glass-web/styles.css\` once at the root. Never copy or edit it. Mark component files with \`"use client"\` in the Next.js App Router.`,
+    `3. No provider or wrapper exists: place controls directly in the app's layout and spread one shared \`GlassMaterialProps\` object across them.`,
+    `4. Reserve glass for the functional control layer (navigation bars, toolbars, menus, popovers, alerts, key floating buttons, switches, sliders). Keep backgrounds, cards, lists, and articles solid, and never stack glass on glass.`,
+    `5. Replace placeholder labels, items, icons, and routes from examples with the app's own.`,
+    `6. Center floating controls with \`left: 50%\`, \`translate: -50% 0\` (not \`transform\`), and \`width: max-content\`, pinned above \`GlassScrollEdge\` (\`z-index: 45\`). Put \`data-lgw-ignore\` on your own overlays above glass (toasts, drawers).`,
     ``,
-    `## Browser Engines (engine="auto")`,
+    `## Pages`,
     ``,
-    ...ENGINE_TIERS.map((t) => `- **Tier ${t.index}: ${t.name}** (\`${t.tier}\`): ${t.summary}`),
+    `- [For AI agents](${SITE_URL}/docs/ai.md): Machine-readable endpoints, Agent Skill install, and starter prompt.`,
+    `- [Full documentation in one file](${SITE_URL}/llms-full.txt): Setup, every component, every prop, and examples.`,
     ``,
-    `## Key Rules`,
+    `## Components`,
     ``,
-    `- Import \`@pavlonekrasov/liquid-glass-web/styles.css\` once at the root.`,
-    `- In SSR apps (Next.js App Router, Remix), inject \`CHROMIUM_REFRACT_INIT_SCRIPT\` from \`@pavlonekrasov/liquid-glass-web/core\` into \`<head>\`.`,
-    `- Place floating controls in \`<GlassStage.Chrome>\` as a direct child of \`<GlassStage>\`.`,
-    `- Reserve glass for the functional control layer (bars, toolbars, floating controls), never content cards or stacked glass-on-glass.`,
-    `- Stay within the stage budget: up to 8 glass surfaces, 4 lifted lenses, and 3 fusion groups per \`<GlassStage>\`.`,
+    ...COMPONENT_DOCS.map((c) => `- [${c.component}](${SITE_URL}/docs/${c.slug}.md): ${c.summary}`),
     ``,
   ].join("\n");
 }
 
 export function buildLlmsFullTxt(): string {
-  const quick = buildQuickStartSnippet("regular", false, "snappy").code;
+  const quick = buildQuickStartSnippet("regular").code;
   return [
     buildLlmsTxt().trimEnd(),
     ``,
@@ -384,11 +839,27 @@ export function buildLlmsFullTxt(): string {
     quick,
     "```",
     ``,
-    `## SSR Head Script (Next.js App Router)`,
+    `## Root Layout (Next.js App Router)`,
     ``,
     "```tsx",
     LAYOUT_SNIPPET,
     "```",
+    ``,
+    `## Icons`,
+    ``,
+    `Pass icons from any library (Lucide, Phosphor, Heroicons, Tabler, or inline \`<svg>\`) with no size prop: each slot sizes its \`<svg>\` automatically (17 px in tabs, menus, and sliders; 15 px in segmented controls and small buttons; 19 px in large buttons; 20 px in icon-only buttons and icon-only tabs; 12 px in switches). Override with \`--lgw-icon-size\` (or \`auto\`). For serializable markup, pass a \`GlassIconDescriptor\` (\`{ kind: "svg" | "path" | "mask", ... }\`).`,
+    ``,
+    `## Shared Material Props`,
+    ``,
+    ...renderPropsMarkdown(MATERIAL_PROPS),
+    ``,
+    `## Variants`,
+    ``,
+    ...VARIANT_GUIDE.map((v) => `- **${v.name}** (\`"${v.id}"\`): ${v.look}. Best for: ${v.bestFor}`),
+    ``,
+    `## 120 Hz on ProMotion Devices`,
+    ``,
+    `Call \`acquireProMotion120Hz()\` inside an effect on iOS/iPadOS. It returns a cleanup function, runs only while glass moves or scrolls, and stays off under \`prefers-reduced-motion: reduce\`.`,
     ``,
     `## Pure Core Entrypoint (\`@pavlonekrasov/liquid-glass-web/core\`)`,
     ``,
@@ -396,25 +867,28 @@ export function buildLlmsFullTxt(): string {
     CORE_SNIPPET,
     "```",
     ``,
-    `## Shared Material Props`,
-    ``,
-    `| Prop | Values | Default | Description |`,
-    `| --- | --- | --- | --- |`,
-    ...MATERIAL_PROPS.map(
-      (p) => `| \`${p.prop}\` | \`${p.values}\` | \`${p.defaultValue}\` | ${p.description} |`,
-    ),
-    ``,
-    `## Variants`,
-    ``,
-    ...VARIANT_GUIDE.map((v) => `- **${v.name}** (\`"${v.id}"\`): ${v.look}. Best for: ${v.bestFor}`),
-    ``,
     `## Accessibility`,
     ``,
     ...ACCESSIBILITY_PILLARS.map((a) => `- **${a.title}:** ${a.body}`),
     ``,
+    `## Components Reference`,
+    ``,
+    ...COMPONENT_DOCS.flatMap((spec) => [
+      `### ${spec.component}`,
+      ``,
+      spec.lead,
+      ``,
+      "```tsx",
+      spec.example,
+      "```",
+      ``,
+      ...renderPropsMarkdown(spec.props),
+      ...(spec.notes.length > 0 ? [``, ...spec.notes.map((n) => `- ${n}`)] : []),
+      ``,
+    ]),
     `## Material Lab`,
     ``,
-    `Visit ${SITE_URL}/lab to tune refraction, bezel curvature, frost, body tint (Hex, RGB, HSL, OKLCH, Display P3), lighting angle, and spring presets live over five optical backdrops, then export copy-ready TSX, JSX, or an agent prompt.`,
+    `Visit ${SITE_URL}/lab to tune the variant, frost, refraction, dispersion, bezel, tint, and spring feel live over five backdrops, then export copy-ready TSX, JSX, or an agent prompt.`,
     ``,
   ].join("\n");
 }

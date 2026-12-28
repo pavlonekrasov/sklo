@@ -2,9 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  cssColorFormat,
   formatCssColor,
-  hexToRgb,
   parseCssColor,
   resolveGlassConfig,
 } from "../src/core/index.ts";
@@ -84,6 +82,7 @@ test("named colors, none, and invalid input", () => {
 });
 
 test("formatCssColor writes each format and parses back to the same color", () => {
+  const starts = { hex: "#", "display-p3": "color(display-p3 " };
   const formats = ["hex", "rgb", "hsl", "hwb", "lab", "lch", "oklab", "oklch", "display-p3"];
   const samples = [
     { r: 14, g: 18, b: 28, alpha: 1 },
@@ -93,19 +92,12 @@ test("formatCssColor writes each format and parses back to the same color", () =
   for (const color of samples) {
     for (const format of formats) {
       const css = formatCssColor(color, format);
-      assert.equal(cssColorFormat(css), format, css);
+      assert.ok(css.startsWith(starts[format] ?? `${format}(`), css);
       const back = parseCssColor(css);
       near(back, color, 0.8, `${format} ${css}`);
       assert.ok(Math.abs(back.alpha - color.alpha) < 0.005, `${css} alpha`);
     }
   }
-});
-
-test("hexToRgb keeps working and now takes any CSS color", () => {
-  assert.deepEqual(hexToRgb("#0e121c"), { r: 14, g: 18, b: 28 });
-  assert.deepEqual(hexToRgb("0e121c"), { r: 14, g: 18, b: 28 });
-  near(hexToRgb("oklch(0.628 0.2577 29.23)"), RED, 2.5, "oklch via hexToRgb");
-  assert.deepEqual(hexToRgb("bogus", { r: 1, g: 2, b: 3 }), { r: 1, g: 2, b: 3 });
 });
 
 test("resolveGlassConfig accepts any CSS tint and scales body opacity by its alpha", () => {

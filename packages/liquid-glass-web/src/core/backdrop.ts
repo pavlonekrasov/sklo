@@ -1,39 +1,12 @@
-/**
- * Pure backdrop geometry & CSS background parser for cross-browser refraction
- * on Tier 2 (`svg-content`: Safari, every iOS browser, and Firefox).
- */
+/** Backdrop geometry and the CSS background parser, free of DOM access. */
 
 import { parseCssColor } from "./cssColor.ts";
-
-/** Mark an `<img>`, `<video>`, or `<canvas>` with this to bend it behind standalone glass. */
-export const BACKDROP_ATTRIBUTE = "data-lgw-backdrop";
-
-/**
- * Area budget (CSS px^2) for per-surface backdrop mirroring so giant full-screen panels
- * don't allocate massive textures. Controls, tab bars, orbs, buttons, and floating cards fit well within this.
- */
-export const MAX_BACKDROP_MIRROR_AREA = 120_000;
 
 export interface Box {
   readonly x: number;
   readonly y: number;
   readonly width: number;
   readonly height: number;
-}
-
-export interface PaddedBox extends Box {
-  readonly pad: number;
-}
-
-export interface BackdropCrop {
-  readonly sx: number;
-  readonly sy: number;
-  readonly sw: number;
-  readonly sh: number;
-  readonly dx: number;
-  readonly dy: number;
-  readonly dw: number;
-  readonly dh: number;
 }
 
 const KEYWORD_SHARE: Record<string, number> = {
@@ -55,7 +28,7 @@ function lengthAgainst(token: string, free: number): number {
 }
 
 /** Resolves computed `object-position` into pixel offsets `[x, y]` inside free space. */
-export function parseObjectPosition(value: string, freeX: number, freeY: number): [number, number] {
+function parseObjectPosition(value: string, freeX: number, freeY: number): [number, number] {
   const fallback: [number, number] = [freeX / 2, freeY / 2];
   const tokens = value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (tokens.length === 0 || tokens.length > 4) return fallback;
@@ -147,111 +120,6 @@ export function objectFitRect(
   }
   const [x, y] = parseObjectPosition(position, boxW - width, boxH - height);
   return { x, y, width, height };
-}
-
-/** True when `inner` lies completely within `outer` (with fractional-layout slack). */
-export function containsBox(outer: Box, inner: Box, tolerance = 1): boolean {
-  if (!(inner.width > 0 && inner.height > 0)) return false;
-  return (
-    inner.x >= outer.x - tolerance &&
-    inner.y >= outer.y - tolerance &&
-    inner.x + inner.width <= outer.x + outer.width + tolerance &&
-    inner.y + inner.height <= outer.y + outer.height + tolerance
-  );
-}
-
-/** Maps the overlap of `glass` and `drawn` (in viewport px) onto `drawImage` source/dest rects. */
-export function backdropCrop(
-  glass: Box,
-  drawn: Box,
-  mediaW: number,
-  mediaH: number,
-  canvasW: number,
-  canvasH: number,
-): BackdropCrop | null {
-  if (!(glass.width > 0 && glass.height > 0 && drawn.width > 0 && drawn.height > 0)) return null;
-  if (!(mediaW > 0 && mediaH > 0 && canvasW > 0 && canvasH > 0)) return null;
-  const left = Math.max(glass.x, drawn.x);
-  const top = Math.max(glass.y, drawn.y);
-  const right = Math.min(glass.x + glass.width, drawn.x + drawn.width);
-  const bottom = Math.min(glass.y + glass.height, drawn.y + drawn.height);
-  if (right - left <= 0 || bottom - top <= 0) return null;
-
-  const toMediaX = mediaW / drawn.width;
-  const toMediaY = mediaH / drawn.height;
-  const toCanvasX = canvasW / glass.width;
-  const toCanvasY = canvasH / glass.height;
-  return {
-    sx: (left - drawn.x) * toMediaX,
-    sy: (top - drawn.y) * toMediaY,
-    sw: (right - left) * toMediaX,
-    sh: (bottom - top) * toMediaY,
-    dx: (left - glass.x) * toCanvasX,
-    dy: (top - glass.y) * toCanvasY,
-    dw: (right - left) * toCanvasX,
-    dh: (bottom - top) * toCanvasY,
-  };
-}
-
-/** Expands a viewport box symmetrically by `pad` CSS px so edge rays sample real exterior pixels. */
-export function paddedMirrorBox(glass: Box, pad: number): PaddedBox {
-  const p = Math.max(0, Math.round(pad));
-  return {
-    x: glass.x - p,
-    y: glass.y - p,
-    width: glass.width + p * 2,
-    height: glass.height + p * 2,
-    pad: p,
-  };
-}
-
-/** Whether a surface of `width` x `height` CSS px fits within the mirror area budget. */
-export function canMirrorBackdrop(width: number, height: number): boolean {
-  return width > 0 && height > 0 && width * height <= MAX_BACKDROP_MIRROR_AREA;
-}
-
-export interface AncestorStyle {
-  readonly position: string;
-  readonly overflowX: string;
-  readonly overflowY: string;
-  readonly transform?: string;
-  readonly filter?: string;
-  readonly backdropFilter?: string;
-  readonly perspective?: string;
-  readonly contain?: string;
-  readonly willChange?: string;
-  readonly clipPath?: string;
-}
-
-const isSet = (v: string | undefined) => v !== undefined && v !== "" && v !== "none";
-
-function holdsFixed(s: AncestorStyle): boolean {
-  return (
-    isSet(s.transform) ||
-    isSet(s.filter) ||
-    isSet(s.backdropFilter) ||
-    isSet(s.perspective) ||
-    /\b(?:paint|layout|strict|content)\b/.test(s.contain ?? "") ||
-    /\b(?:transform|filter|perspective)\b/.test(s.willChange ?? "")
-  );
-}
-
-/** Indices (nearest first) of ancestors that actually clip a backdrop with the given `position`. */
-export function clippingAncestors(position: string, ancestors: readonly AncestorStyle[]): number[] {
-  const out: number[] = [];
-  let mode = position;
-  ancestors.forEach((s, i) => {
-    const contains =
-      mode === "fixed"
-        ? holdsFixed(s)
-        : mode === "absolute"
-          ? s.position !== "static" || holdsFixed(s)
-          : true;
-    const overflowClips = s.overflowX !== "visible" || s.overflowY !== "visible";
-    if ((contains && overflowClips) || isSet(s.clipPath)) out.push(i);
-    if (contains) mode = s.position;
-  });
-  return out;
 }
 
 /* ============================================================================

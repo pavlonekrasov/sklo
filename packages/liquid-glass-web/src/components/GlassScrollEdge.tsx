@@ -1,11 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import {
-  createScrollEdgeController,
-  type ScrollEdgeControllerOptions,
-} from "../controllers/scrollEdgeController.ts";
-import { useGlassStage, useStageController } from "../primitives/context.tsx";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { clamp01 } from "../core/math.ts";
+import { scrollerUnder } from "./scroller.ts";
 
 export interface GlassScrollEdgeProps {
   /** Edge the effect sits on (default "bottom"). */
@@ -22,7 +19,7 @@ export interface GlassScrollEdgeProps {
   readonly style?: CSSProperties;
 }
 
-/** Progressive blur at a scroll edge that fades out near the scroll boundary. */
+/** Blur that builds up towards an edge of whatever scrolls there, and clears at the end of it. */
 export function GlassScrollEdge({
   position = "bottom",
   height = 112,
@@ -32,38 +29,45 @@ export function GlassScrollEdge({
   className,
   style,
 }: GlassScrollEdgeProps) {
-  const stage = useGlassStage();
-  const stageController = useStageController();
   const edgeRef = useRef<HTMLDivElement>(null);
-  const [, setFlushRequests] = useState(0);
-  const requestFlush = useCallback(() => setFlushRequests((n) => n + 1), []);
+  const [opacity, setOpacity] = useState(alwaysVisible ? 1 : 0);
 
-  const input: ScrollEdgeControllerOptions = {
-    position,
-    height,
-    tintColor,
-    alwaysVisible,
-    fadeDistance,
-    stageView: stage,
-  };
-
-  const [edge] = useState(() =>
-    createScrollEdgeController({ root: () => edgeRef.current }, stageController, input, {
-      hostRenders: true,
-      requestFlush,
-    }),
-  );
-  const snapshot = edge.render(input);
-
-  useEffect(() => () => edge.disconnect(), [edge]);
   useEffect(() => {
-    edge.update(input);
-  });
+    if (alwaysVisible) {
+      setOpacity(1);
+      return;
+    }
+    const edge = edgeRef.current;
+    if (!edge) return;
+    const distance = Number.isFinite(fadeDistance) && fadeDistance > 0 ? fadeDistance : 72;
+    let scroller = scrollerUnder(edge);
+    const update = (event?: Event) => {
+      const scrolled = event?.target === document ? document.scrollingElement : event?.target;
+      if (scrolled !== scroller) scroller = scrollerUnder(edge);
+      const { scrollTop, scrollHeight, clientHeight } = scroller;
+      const left = position === "top" ? scrollTop : scrollHeight - clientHeight - scrollTop;
+      setOpacity(Number(clamp01(left / distance).toFixed(3)));
+    };
+    update();
+    // Scrolling doesn't bubble, but anything can be seen on the way down.
+    const passive = { passive: true, capture: true };
+    window.addEventListener("scroll", update, passive);
+    window.addEventListener("resize", update, passive);
+    const sizes = new ResizeObserver(() => update());
+    sizes.observe(document.documentElement);
+    if (edge.parentElement) sizes.observe(edge.parentElement);
+    return () => {
+      window.removeEventListener("scroll", update, passive);
+      window.removeEventListener("resize", update, passive);
+      sizes.disconnect();
+    };
+  }, [alwaysVisible, fadeDistance, position]);
 
+  const safeHeight = Number.isFinite(height) && height > 0 ? height : 112;
   const edgeStyle = {
-    height: `${snapshot.height}px`,
+    height: `${safeHeight}px`,
     "--lgw-edge-tint": tintColor,
-    "--lgw-edge-opacity": snapshot.opacity,
+    "--lgw-edge-opacity": opacity,
     ...style,
   } as CSSProperties;
 

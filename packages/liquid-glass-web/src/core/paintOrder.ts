@@ -1,6 +1,6 @@
 /**
- * Pure CSS stacking-context paint order for the Tier 2 GPU scene. Uses LIS-preserved float orders
- * so inserting a card doesn't renumber/re-upload every sibling after it.
+ * The order CSS paints elements in, as numbers that change as little as possible: a card that is
+ * inserted between two others gets a number between theirs.
  */
 
 interface OrderDraft {
@@ -8,18 +8,9 @@ interface OrderDraft {
   order: number;
 }
 
-interface OrderText<D extends OrderDraft = OrderDraft> {
-  readonly kind: "text";
-  readonly drafts: readonly D[];
-}
-
-type OrderState = "drawn" | "hidden" | "culled";
-
 export interface OrderElement<D extends OrderDraft = OrderDraft> {
-  readonly kind: "element";
   readonly drafts: readonly D[];
-  readonly children: readonly (OrderElement<D> | OrderText<D>)[];
-  readonly state: OrderState;
+  readonly children: readonly OrderElement<D>[];
   /** Painted in its stacking context's layer lists (positioned, or a stacking context). */
   readonly layered: boolean;
   /** Creates a stacking context. */
@@ -76,11 +67,6 @@ function collect<D extends OrderDraft>(
   top: OrderElement<D>[],
 ): void {
   for (const child of parent.children) {
-    if (child.kind === "text") {
-      for (const d of child.drafts) normal.push(d);
-      continue;
-    }
-    if (child.state !== "drawn") continue;
     if (child.top) {
       top.push(child);
       continue;
@@ -100,7 +86,7 @@ function collect<D extends OrderDraft>(
 /** Layered descendants of a positioned element that is not a stacking context. */
 function collectLayers<D extends OrderDraft>(parent: OrderElement<D>, layers: OrderElement<D>[]): void {
   for (const child of parent.children) {
-    if (child.kind === "text" || child.state !== "drawn" || child.top) continue;
+    if (child.top) continue;
     if (child.layered) {
       layers.push(child);
       if (!child.context) collectLayers(child, layers);
@@ -116,9 +102,9 @@ const LIMIT = 1e12;
 
 /**
  * Give every draft an order that increases along `sequence`, keeping as many previous orders
- * as possible. `changed` is called for each draft whose order changed.
+ * as possible.
  */
-export function assignOrders<D extends OrderDraft>(sequence: readonly D[], changed: (draft: D) => void): void {
+export function assignOrders(sequence: readonly OrderDraft[]): void {
   const n = sequence.length;
   // Longest strictly increasing subsequence of the finite previous orders (patience sorting).
   const tails: number[] = [];
@@ -139,12 +125,6 @@ export function assignOrders<D extends OrderDraft>(sequence: readonly D[], chang
   const keep = new Uint8Array(n);
   for (let at = tails.length ? tails[tails.length - 1] : -1; at >= 0; at = previous[at]) keep[at] = 1;
 
-  const set = (d: D, order: number) => {
-    if (d.order !== order) {
-      d.order = order;
-      changed(d);
-    }
-  };
   // Fill runs of drafts without a kept order between their kept neighbours.
   const fill = (from: number, to: number, low: number, high: number): boolean => {
     const count = to - from;
@@ -165,7 +145,7 @@ export function assignOrders<D extends OrderDraft>(sequence: readonly D[], chang
       base = low;
       if (step < MIN_GAP) return false;
     }
-    for (let k = 0; k < count; k += 1) set(sequence[from + k], base + step * (k + 1));
+    for (let k = 0; k < count; k += 1) sequence[from + k].order = base + step * (k + 1);
     return true;
   };
   let ok = true;
@@ -180,5 +160,5 @@ export function assignOrders<D extends OrderDraft>(sequence: readonly D[], chang
   }
   if (ok) ok = fill(lastIndex + 1, n, lastOrder, Number.POSITIVE_INFINITY);
   if (ok) return;
-  for (let index = 0; index < n; index += 1) set(sequence[index], (index + 1) * STEP);
+  for (let index = 0; index < n; index += 1) sequence[index].order = (index + 1) * STEP;
 }

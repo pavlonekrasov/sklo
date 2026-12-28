@@ -2,7 +2,13 @@ const GITHUB_REPO = "pavlonekrasov/liquid-glass-web";
 export const GITHUB_URL = `https://github.com/${GITHUB_REPO}`;
 export const NPM_URL = "https://www.npmjs.com/package/@pavlonekrasov/liquid-glass-web";
 export const SITE_URL = "https://liquidglass.pavlonekrasov.com";
-export const PACKAGE_VERSION = "2.2.0";
+export const PACKAGE_VERSION = "3.0.0";
+
+/**
+ * How long a star count lasts, in seconds. GitHub answers 60 requests an hour from one address, and
+ * every copy of the site behind that address asks on its own.
+ */
+export const STARS_LAST_SEC = 600;
 
 interface GitHubRepoResponse {
   stargazers_count?: unknown;
@@ -19,7 +25,7 @@ export async function getGitHubStars(): Promise<number | null> {
         Accept: "application/vnd.github+json",
         "User-Agent": "liquid-glass-web-docs",
       },
-      next: { revalidate: 75 },
+      next: { revalidate: STARS_LAST_SEC },
       signal: AbortSignal.timeout(1800),
     });
     if (!res.ok) return null;

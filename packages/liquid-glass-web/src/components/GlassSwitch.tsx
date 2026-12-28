@@ -4,19 +4,17 @@ import {
   useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
+  type KeyboardEvent,
   type Ref,
 } from "react";
-import {
-  createSwitchController,
-  type SwitchControllerOptions,
-} from "../controllers/switchController.ts";
 import type { GlassMaterialProps } from "../core/presets.ts";
-import { useGlassStage, useStageController } from "../primitives/context.tsx";
+import { SwitchLayer } from "../engine/layers/sliderSwitchLayer.ts";
 import { hasIcon, iconSlotContent, type GlassIconInput } from "./iconSlot.ts";
+import { THUMB_FRINGE, useGlass, useLayer, useMaterialProps, useSharedRef } from "./useGlass.ts";
 
 export interface GlassSwitchProps extends GlassMaterialProps {
   /** Controlled state. Omit and use `defaultChecked` for uncontrolled state. */
@@ -42,62 +40,37 @@ export interface GlassSwitchProps extends GlassMaterialProps {
   readonly offIcon?: GlassIconInput;
 }
 
-/** Glass switch (`role="switch"`): resting white pill that lifts into a refracting droplet on press/drag. */
-export function GlassSwitch({
-  checked,
-  defaultChecked = false,
-  onCheckedChange,
-  name,
-  value = "on",
-  id,
-  "aria-label": ariaLabel,
-  "aria-labelledby": ariaLabelledBy,
-  "aria-describedby": ariaDescribedBy,
-  disabled = false,
-  variant,
-  shapeProfile,
-  refraction,
-  dispersion,
-  frost,
-  interactive,
-  adaptiveContrast,
-  engine,
-  motion,
-  optics,
-  className,
-  style,
-  ref,
-  onIcon,
-  offIcon,
-}: GlassSwitchProps) {
-  const stage = useGlassStage();
-  const stageController = useStageController();
+/**
+ * Glass switch (`role="switch"`). Its thumb lifts off the track as a droplet of glass when it is
+ * pressed or dragged. In a form it counts like a checkbox.
+ */
+export function GlassSwitch(props: GlassSwitchProps) {
+  const [material, rest] = useMaterialProps(props);
+  const {
+    checked,
+    defaultChecked = false,
+    onCheckedChange,
+    name,
+    value = "on",
+    id,
+    "aria-label": ariaLabel,
+    "aria-labelledby": ariaLabelledBy,
+    "aria-describedby": ariaDescribedBy,
+    disabled = false,
+    className,
+    style,
+    ref,
+    onIcon,
+    offIcon,
+  } = rest;
+  const [buttonRef, setButton] = useSharedRef(ref);
+  const { config, options, drawn } = useGlass(material);
   const isControlled = checked !== undefined;
   const [uncontrolledChecked, setUncontrolledChecked] = useState(defaultChecked);
   const currentChecked = isControlled ? checked : uncontrolledChecked;
 
-  // Keep original useId call order so bridge keys and filter ids stay stable across hydration.
   const instanceId = useId();
-  const glassId = useId();
-  const wrapRef = useRef<HTMLButtonElement>(null);
-  const loupeRef = useRef<HTMLDivElement>(null);
-  const loupeGlowRef = useRef<HTMLSpanElement>(null);
-  const thumbRef = useRef<HTMLDivElement>(null);
-  const trackFillRef = useRef<HTMLSpanElement>(null);
-  const ghostTrackRef = useRef<HTMLDivElement>(null);
-  const ghostFillRef = useRef<HTMLSpanElement>(null);
-  const localSvgRef = useRef<SVGSVGElement>(null);
-  const [, setFlushRequests] = useState(0);
-  const requestFlush = useCallback(() => setFlushRequests((n) => n + 1), []);
-
-  const setButtonRef = useCallback(
-    (node: HTMLButtonElement | null) => {
-      wrapRef.current = node;
-      if (typeof ref === "function") ref(node);
-      else if (ref) (ref as { current: HTMLButtonElement | null }).current = node;
-    },
-    [ref],
-  );
+  const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const handleCheckedChange = useCallback(
     (next: boolean) => {
@@ -106,78 +79,45 @@ export function GlassSwitch({
     },
     [isControlled, onCheckedChange],
   );
+  const onChangeRef = useRef(handleCheckedChange);
+  onChangeRef.current = handleCheckedChange;
 
-  const handleFormReset = useCallback(() => {
-    setUncontrolledChecked(defaultChecked);
-  }, [defaultChecked]);
-
-  const { hasStageSvg } = stage;
-
-  const input: SwitchControllerOptions = {
-    checked: currentChecked,
-    onCheckedChange: handleCheckedChange,
-    onFormReset: isControlled ? undefined : handleFormReset,
-    disabled,
-    variant,
-    shapeProfile,
-    refraction,
-    dispersion,
-    frost,
-    interactive,
-    adaptiveContrast,
-    engine,
-    motion,
-    optics,
-    stageView: stage,
-  };
-
-  const [sw] = useState(() =>
-    createSwitchController(
-      {
-        root: () => wrapRef.current,
-        trackFill: () => trackFillRef.current,
-        thumb: () => thumbRef.current,
-        loupe: () => loupeRef.current,
-        loupeGlow: () => loupeGlowRef.current,
-        ghostTrack: () => ghostTrackRef.current,
-        ghostFill: () => ghostFillRef.current,
-        localSvg: () => localSvgRef.current,
-      },
-      stageController,
-      input,
-      { instanceId, idBase: glassId, hostRenders: true, requestFlush },
-    ),
-  );
-  const { useContentPath } = sw.render(input);
-
-  useLayoutEffect(() => {
-    sw.layout(input);
-  });
-  useEffect(() => () => sw.disconnect(), [sw]);
+  // Restore uncontrolled defaultChecked on enclosing native <form> reset
   useEffect(() => {
-    sw.update(input);
-  });
+    if (isControlled) return;
+    const form = buttonRef.current?.closest("form");
+    if (!form) return;
+    const onReset = () => setUncontrolledChecked(defaultChecked);
+    form.addEventListener("reset", onReset);
+    return () => form.removeEventListener("reset", onReset);
+  }, [buttonRef, isControlled, defaultChecked]);
 
-  const markers = (idScope: string) => (
-    <span className="lgw-switch__markers">
-      {hasIcon(onIcon) ? (
-        <span className="lgw-switch__glyph lgw-switch__glyph--on" {...iconSlotContent(onIcon, `${idScope}-on`)} />
-      ) : (
-        <span className="lgw-switch__marker-on" />
-      )}
-      {hasIcon(offIcon) ? (
-        <span className="lgw-switch__glyph lgw-switch__glyph--off" {...iconSlotContent(offIcon, `${idScope}-off`)} />
-      ) : (
-        <span className="lgw-switch__marker-off" />
-      )}
-    </span>
+  const layerOptions = useMemo(
+    () => ({
+      ...options,
+      glass: { ...options.glass, dispersion: config.loupeDispersion * THUMB_FRINGE },
+      checked: currentChecked,
+      disabled,
+      onCheckedChange: (next: boolean) => onChangeRef.current(next),
+    }),
+    [options, config, currentChecked, disabled],
   );
+
+  useLayer(SwitchLayer, buttonRef, canvasRef, drawn, layerOptions);
+
+  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (disabled) return;
+    if (e.key === " " || e.key === "Enter") {
+      e.preventDefault();
+      handleCheckedChange(!currentChecked);
+    }
+  };
 
   const resolvedAriaLabel = ariaLabel ?? (ariaLabelledBy ? undefined : "Toggle switch");
 
   const button = (
     <button
-      ref={setButtonRef}
+      ref={setButton}
       id={id}
       type="button"
       role="switch"
@@ -188,34 +128,42 @@ export function GlassSwitch({
       disabled={disabled}
       className={className ? `lgw-switch ${className}` : "lgw-switch"}
       style={style}
-      onPointerDown={(e) => sw.pointerDown(e)}
-      onPointerMove={(e) => sw.pointerMove(e)}
-      onPointerUp={(e) => sw.pointerUp(e)}
-      onPointerCancel={(e) => sw.pointerCancel(e)}
-      onKeyDown={(e) => sw.keyDown(e)}
-      onClick={() => sw.click()}
+      onKeyDown={onKeyDown}
+      onClick={() => {
+        // SwitchLayer answers clicks as well as drags.
+        if (!drawn && !disabled) handleCheckedChange(!currentChecked);
+      }}
     >
-      {!hasStageSvg && (
-        <svg ref={localSvgRef} className="lgw-svg-host" aria-hidden="true" focusable="false" />
-      )}
+      <canvas ref={canvasRef} className="lgw-gl-canvas" aria-hidden="true" />
       <span className="lgw-switch__track" aria-hidden="true">
-        <span ref={trackFillRef} className="lgw-switch__track-fill" />
-        {markers(instanceId)}
+        <span
+          className="lgw-switch__track-fill"
+          style={{ opacity: currentChecked ? 1 : 0 }}
+        />
+        <span className="lgw-switch__markers">
+          {hasIcon(onIcon) ? (
+            <span
+              className="lgw-switch__glyph lgw-switch__glyph--on"
+              {...iconSlotContent(onIcon, `${instanceId}-on`)}
+            />
+          ) : (
+            <span className="lgw-switch__marker-on" />
+          )}
+          {hasIcon(offIcon) ? (
+            <span
+              className="lgw-switch__glyph lgw-switch__glyph--off"
+              {...iconSlotContent(offIcon, `${instanceId}-off`)}
+            />
+          ) : (
+            <span className="lgw-switch__marker-off" />
+          )}
+        </span>
       </span>
-
-      <span ref={thumbRef} className="lgw-switch__thumb" aria-hidden="true" />
-
-      <div ref={loupeRef} className="lgw-glass-surface lgw-switch__loupe" aria-hidden="true">
-        <span ref={loupeGlowRef} className="lgw-touch-glow" aria-hidden="true" />
-        {useContentPath && (
-          <div className="lgw-switch__content-clip" aria-hidden="true">
-            <div ref={ghostTrackRef} className="lgw-switch__ghost-track" aria-hidden="true">
-              <span ref={ghostFillRef} className="lgw-switch__track-fill" />
-              {markers(`${instanceId}-ghost`)}
-            </div>
-          </div>
-        )}
-      </div>
+      <span
+        className="lgw-switch__thumb"
+        style={{ transform: `translate3d(${currentChecked ? 43 : 21}px, 0, 0)` }}
+        aria-hidden="true"
+      />
     </button>
   );
 

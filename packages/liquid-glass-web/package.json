@@ -1,7 +1,7 @@
 {
   "name": "@pavlonekrasov/liquid-glass-web",
-  "version": "2.2.0",
-  "description": "Apple's Liquid Glass for the web: React components that refract and light whatever is behind them, like real glass.",
+  "version": "3.0.0",
+  "description": "Apple's Liquid Glass for the web: single-context WebGL2 React components that refract and light whatever is behind them.",
   "license": "MIT",
   "author": "Pavlo Nekrasov",
   "publishConfig": {
@@ -19,14 +19,11 @@
   "keywords": [
     "liquid-glass",
     "ios-26",
-    "ios-27",
     "apple-hig",
     "refraction",
-    "snell",
-    "fresnel",
-    "cauchy-dispersion",
+    "squircle",
+    "dispersion",
     "webgl2",
-    "html-in-canvas",
     "react",
     "design-engineering"
   ],
@@ -59,14 +56,14 @@
         "default": "./dist/core/index.cjs"
       }
     },
-    "./controllers": {
+    "./engine": {
       "import": {
-        "types": "./dist/controllers/index.d.ts",
-        "default": "./dist/controllers/index.js"
+        "types": "./dist/engine/index.d.ts",
+        "default": "./dist/engine/index.js"
       },
       "require": {
-        "types": "./dist/controllers/index.d.cts",
-        "default": "./dist/controllers/index.cjs"
+        "types": "./dist/engine/index.d.cts",
+        "default": "./dist/engine/index.cjs"
       }
     },
     "./styles.css": "./dist/styles.css"
@@ -77,7 +74,6 @@
     "LICENSE"
   ],
   "peerDependencies": {
-    "motion": ">=11.0.0",
     "react": ">=18.0.0",
     "react-dom": ">=18.0.0"
   },
@@ -88,7 +84,6 @@
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "lucide-react": "^1.89.0",
-    "motion": "^12.0.0",
     "publint": "^0.3.12",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",

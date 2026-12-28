@@ -1,6 +1,5 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { isGlassIconDescriptor, renderGlassIconToString, type GlassIconDescriptor } from "../core/icon.ts";
-import type { AdaptiveLegibilityResult } from "../core/legibility.ts";
 
 /** React node (`<HomeIcon />`, `<svg>`, text) or framework-neutral `GlassIconDescriptor`. */
 export type GlassIconInput = ReactNode | GlassIconDescriptor;
@@ -18,16 +17,4 @@ export function iconSlotContent(icon: GlassIconInput, idScope: string): SlotCont
 
 export function hasIcon(icon: GlassIconInput | undefined): boolean {
   return icon !== undefined && icon !== null && icon !== false;
-}
-
-export function scrimStyleFor(
-  adaptiveContrast: boolean,
-  legibility: AdaptiveLegibilityResult | null,
-): CSSProperties {
-  if (!adaptiveContrast || !legibility) return { opacity: 0 };
-  const [r, g, b] = legibility.scrimRgb;
-  return {
-    backgroundColor: `rgb(${r} ${g} ${b})`,
-    opacity: legibility.scrimAlpha > 0.005 ? legibility.scrimAlpha : 0,
-  };
 }

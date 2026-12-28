@@ -56,8 +56,8 @@ export default function OpenGraphImage() {
               fontFamily: "sans-serif",
             }}
           >
-            React primitives, controls, and an interactive Material Lab that bend light behind your
-            UI across Chrome, Safari, iOS, and Firefox.
+            React controls that bend the light behind your UI, across Chrome, Safari, iOS, and
+            Firefox.
           </div>
         </div>
 

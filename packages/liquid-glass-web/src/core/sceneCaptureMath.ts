@@ -1,4 +1,4 @@
-/** Pure-JS box-shadow, corner-radius, floor-color, and background-chunk helpers for `sceneCapture.ts`. */
+/** The arithmetic of reading a page: shadows, corners, clip shapes, and where the device grid puts a background. */
 
 import { splitCssTopLevel } from "./backdrop.ts";
 import { type ParsedCssColor, parseCssColor } from "./cssColor.ts";
@@ -33,7 +33,8 @@ export function parseBoxShadows(value: string): BoxShadow[] {
   return out;
 }
 
-function radiusLength(token: string, base: number): number {
+/** A length or percentage of `base`, px. */
+function lengthOf(token: string, base: number): number {
   if (token.endsWith("%")) return (Number.parseFloat(token) / 100) * base;
   return Number.parseFloat(token) || 0;
 }
@@ -42,7 +43,7 @@ function radiusLength(token: string, base: number): number {
 export function cornerRadii(values: readonly string[], width: number, height: number): Radii {
   const r = values.map((value) => {
     const [h = "0", v = h] = value.trim().split(/\s+/);
-    return Math.max(0, Math.min(radiusLength(h, width), radiusLength(v, height)));
+    return Math.max(0, Math.min(lengthOf(h, width), lengthOf(v, height)));
   });
   const [tl, tr, br, bl] = r;
   // Smallest side / (adjacent radii) ratio, kept as a fraction so exact cases stay exact.
@@ -63,7 +64,35 @@ export function cornerRadii(values: readonly string[], width: number, height: nu
   return [(tl * side) / sum, (tr * side) / sum, (br * side) / sum, (bl * side) / sum];
 }
 
-/** Premultiplied page floor composited from `<html>`, `<body>`, and stage backgrounds. */
+/**
+ * What `clip-path` leaves of `box`, when that is a box or a circle: a rounded rectangle, possibly an
+ * empty one. Null when it leaves everything, or a shape that isn't one.
+ */
+export function clipPathBox(value: string, { x, y, width, height }: Rect): { rect: Rect; radii: Radii } | null {
+  const [, shape, body] = /^(inset|circle)\((.*)\)/.exec(value) ?? [];
+  if (!shape) return null;
+  if (shape === "circle") {
+    const [size, at = "50% 50%"] = body.split(/\s*\bat\s+/);
+    const [cx, cy] = at.split(/\s+/);
+    const radius = /\d/.test(size) ? lengthOf(size, Math.hypot(width, height) / Math.SQRT2) : Math.min(width, height) / 2;
+    const rect = {
+      x: x + lengthOf(cx, width) - radius,
+      y: y + lengthOf(cy, height) - radius,
+      width: 2 * radius,
+      height: 2 * radius,
+    };
+    return { rect, radii: [radius, radius, radius, radius] };
+  }
+  const [edges, round = "0px"] = body.split(/\s*\bround\s+/);
+  const [top, right = top, bottom = top, left = right] = edges.trim().split(/\s+/);
+  const from = [x + lengthOf(left, width), y + lengthOf(top, height)];
+  const w = Math.max(0, x + width - lengthOf(right, width) - from[0]);
+  const h = Math.max(0, y + height - lengthOf(bottom, height) - from[1]);
+  const [tl, tr = tl, br = tl, bl = tr] = round.split("/")[0].trim().split(/\s+/);
+  return { rect: { x: from[0], y: from[1], width: w, height: h }, radii: cornerRadii([tl, tr, br, bl], w, h) };
+}
+
+/** What `layers` come to on top of each other, premultiplied, the first at the bottom. */
 export function composeFloor(layers: readonly (ParsedCssColor | null)[]): Rgba {
   let r = 0;
   let g = 0;
@@ -80,19 +109,19 @@ export function composeFloor(layers: readonly (ParsedCssColor | null)[]): Rgba {
   return [r, g, b, a];
 }
 
-/** Element-local `chunk`-px tiles covering `box ∩ window` so large backgrounds stay crisp in the atlas. */
-export function backgroundChunks(box: Rect, window: Rect, chunk: number): Rect[] {
+/** The `chunkX` x `chunkY` px pieces of `box` that touch `window`, measured from the corner of `box`. */
+export function backgroundChunks(box: Rect, window: Rect, chunkX: number, chunkY = chunkX): Rect[] {
   const x0 = Math.max(box.x, window.x) - box.x;
   const y0 = Math.max(box.y, window.y) - box.y;
   const x1 = Math.min(box.x + box.width, window.x + window.width) - box.x;
   const y1 = Math.min(box.y + box.height, window.y + window.height) - box.y;
   if (!(x1 > x0 && y1 > y0)) return [];
   const out: Rect[] = [];
-  for (let row = Math.floor(y0 / chunk); row * chunk < y1; row += 1) {
-    for (let col = Math.floor(x0 / chunk); col * chunk < x1; col += 1) {
-      const x = col * chunk;
-      const y = row * chunk;
-      out.push({ x, y, width: Math.min(chunk, box.width - x), height: Math.min(chunk, box.height - y) });
+  for (let row = Math.floor(y0 / chunkY); row * chunkY < y1; row += 1) {
+    for (let col = Math.floor(x0 / chunkX); col * chunkX < x1; col += 1) {
+      const x = col * chunkX;
+      const y = row * chunkY;
+      out.push({ x, y, width: Math.min(chunkX, box.width - x), height: Math.min(chunkY, box.height - y) });
     }
   }
   return out;

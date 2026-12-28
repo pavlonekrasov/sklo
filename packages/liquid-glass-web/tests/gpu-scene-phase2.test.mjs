@@ -9,10 +9,8 @@ import { assignOrders, paintSequence } from "../src/core/paintOrder.ts";
 
 const draft = (name) => ({ name, order: Number.NaN });
 const el = (name, opts = {}, children = []) => ({
-  kind: "element",
   drafts: [draft(name)],
   children,
-  state: opts.state ?? "drawn",
   layered: opts.layered ?? false,
   context: opts.context ?? false,
   z: opts.z ?? 0,
@@ -27,7 +25,6 @@ test("paintSequence follows CSS stacking: negative z, in-flow, z-auto positioned
     el("c", { layered: true, z: 0 }, [el("c1"), el("d", { layered: true, context: true, z: 2 })]),
     el("e", { layered: true, context: true, z: 1 }),
     el("t", { top: true }),
-    el("h", { state: "hidden" }),
   ]);
   assert.deepEqual(names(paintSequence(root)), ["root", "b", "a", "a1", "c", "c1", "e", "d", "t"]);
 });
@@ -40,25 +37,15 @@ test("paintSequence paints a stacking context's subtree as one unit, even with a
   assert.deepEqual(names(paintSequence(root)), ["root", "low", "inner", "high"]);
 });
 
-test("paintSequence puts text drafts in flow and skips culled elements with their subtree", () => {
-  const text = { kind: "text", drafts: [draft("txt")] };
-  const root = el("root", { context: true }, [el("culled", { state: "culled" }, [el("gone")]), text]);
-  assert.deepEqual(names(paintSequence(root)), ["root", "txt"]);
-});
-
 test("assignOrders numbers a fresh sequence ascending and keeps orders across an insertion (LIS)", () => {
   const seq = ["a", "b", "c", "d", "e"].map(draft);
-  const first = [];
-  assignOrders(seq, (d) => first.push(d.name));
-  assert.equal(first.length, 5);
+  assignOrders(seq);
   for (let i = 1; i < seq.length; i++) assert.ok(seq[i].order > seq[i - 1].order);
   const before = seq.map((d) => d.order);
 
   const inserted = draft("x");
   const next = [seq[0], seq[1], inserted, seq[2], seq[3], seq[4]];
-  const changed = [];
-  assignOrders(next, (d) => changed.push(d.name));
-  assert.deepEqual(changed, ["x"], "only the new draft gets a number");
+  assignOrders(next);
   assert.deepEqual(
     [seq[0], seq[1], seq[2], seq[3], seq[4]].map((d) => d.order),
     before,
@@ -69,10 +56,10 @@ test("assignOrders numbers a fresh sequence ascending and keeps orders across an
 
 test("assignOrders renumbers only the moved draft when one item jumps to the end", () => {
   const seq = ["a", "b", "c", "d"].map(draft);
-  assignOrders(seq, () => {});
-  const changed = [];
-  assignOrders([seq[1], seq[2], seq[3], seq[0]], (d) => changed.push(d.name));
-  assert.deepEqual(changed, ["a"]);
+  assignOrders(seq);
+  const kept = seq.slice(1).map((d) => d.order);
+  assignOrders([seq[1], seq[2], seq[3], seq[0]]);
+  assert.deepEqual(seq.slice(1).map((d) => d.order), kept);
   assert.ok(seq[0].order > seq[3].order);
 });
 
@@ -80,16 +67,16 @@ test("assignOrders falls back to a full renumber when the gap between kept order
   const a = { name: "a", order: 1 };
   const b = { name: "b", order: 1 + 5e-5 };
   const x = draft("x");
-  assignOrders([a, x, b], () => {});
+  assignOrders([a, x, b]);
   assert.ok(a.order < x.order && x.order < b.order, `${a.order} < ${x.order} < ${b.order}`);
   assert.equal(a.order, 1024);
 });
 
 // ---------------------------------------------------------------------------------------------
-// Ledger diff + display list
+// Display list
 // ---------------------------------------------------------------------------------------------
 
-import { DisplayList, INSTANCE_FLOATS, KIND_BITMAP, KIND_BOX, KIND_SHADOW, SceneLedger } from "../src/core/displayList.ts";
+import { DisplayList, INSTANCE_FLOATS, KIND_BITMAP, KIND_BOX, KIND_SHADOW } from "../src/core/displayList.ts";
 
 const rect = (x, y, width, height) => ({ x, y, width, height });
 const box = (key, order, over = {}) => ({
@@ -99,6 +86,7 @@ const box = (key, order, over = {}) => ({
   scroller: 0,
   clip: 0,
   opacity: 1,
+  blend: "normal",
   rect: rect(0, 0, 10, 10),
   radii: [0, 0, 0, 0],
   fill: [1, 1, 1, 1],
@@ -114,47 +102,42 @@ const bitmap = (key, order, id, over = {}) => ({
   scroller: 0,
   clip: 0,
   opacity: 1,
+  blend: "normal",
   rect: rect(0, 0, 30, 40),
   radii: [0, 0, 0, 0],
   bitmap: id,
   source: rect(0, 0, 30, 40),
   ...over,
 });
-const patch = (over = {}) => ({ reset: false, scrollers: [], clips: [], upsert: [], remove: [], ...over });
 const atlasOf = (places) => ({ generation: 0, get: (id) => places.get(id) ?? null });
 
-test("SceneLedger sends a recapture that found nothing new as an empty patch", () => {
-  const ledger = new SceneLedger();
-  const first = ledger.commit([box(1, 1), box(2, 2)]);
-  assert.deepEqual(first.upsert.map((i) => i.key), [1, 2]);
-  assert.deepEqual(first.remove, []);
-
-  const same = ledger.commit([box(1, 1), box(2, 2)]);
-  assert.deepEqual(same, { upsert: [], remove: [] }, "identical capture: 0 uploads");
-
-  const recolored = ledger.commit([box(1, 1), box(2, 2, { fill: [0, 0, 0, 1] })]);
-  assert.deepEqual(recolored.upsert.map((i) => i.key), [2]);
-
-  const removed = ledger.commit([box(2, 2, { fill: [0, 0, 0, 1] })]);
-  assert.deepEqual(removed, { upsert: [], remove: [1] });
-  assert.equal(ledger.orderOf(2), 2);
-  assert.ok(Number.isNaN(ledger.orderOf(1)));
+test("DisplayList knows when what it is given is what it has", () => {
+  const list = new DisplayList();
+  const clip = { id: 7, parent: 0, scroller: 0, rect: rect(0, 0, 9, 9), radii: [0, 0, 0, 0] };
+  assert.equal(list.show([box(1, 1), box(2, 2)], [clip]), true);
+  const { version } = list;
+  assert.equal(list.show([box(1, 1), box(2, 2)], [{ ...clip }]), false);
+  assert.equal(list.version, version, "nothing is uploaded");
+  assert.equal(list.show([box(1, 1), box(2, 2, { fill: [0, 0, 0, 1] })], [clip]), true, "another color");
+  assert.equal(list.show([box(2, 2, { fill: [0, 0, 0, 1] })], [clip]), true, "one fewer");
+  assert.equal(list.show([box(2, 2, { fill: [0, 0, 0, 1] })], [{ ...clip, rect: rect(0, 0, 9, 8) }]), true, "cut off elsewhere");
+  assert.equal(list.version, version + 3);
+  assert.equal(list.orderOf(2), 2);
+  assert.ok(Number.isNaN(list.orderOf(1)));
 });
 
 test("DisplayList packs shadows under boxes, premultiplies colors, and splits runs per atlas page", () => {
   const list = new DisplayList();
   const shadow = { x: 0, y: 4, blur: 12, spread: 2, color: [0, 0, 0, 0.5] };
-  list.apply(
-    patch({
-      reset: true,
-      upsert: [
-        box(1, 1, { fill: [1, 0.5, 0, 0.5], shadows: [shadow], radii: [4, 4, 4, 4] }),
-        bitmap(2, 2, 100),
-        bitmap(3, 3, 200),
-        box(4, 4, { border: [1, 2, 3, 4], borderColor: [0, 0, 1, 1] }),
-        bitmap(5, 5, 999),
-      ],
-    }),
+  list.show(
+    [
+      box(1, 1, { fill: [1, 0.5, 0, 0.5], shadows: [shadow], radii: [4, 4, 4, 4] }),
+      bitmap(2, 2, 100),
+      bitmap(3, 3, 200),
+      box(4, 4, { border: [1, 2, 3, 4], borderColor: [0, 0, 1, 1] }),
+      bitmap(5, 5, 999),
+    ],
+    [],
   );
   const atlas = atlasOf(
     new Map([
@@ -166,8 +149,8 @@ test("DisplayList packs shadows under boxes, premultiplies colors, and splits ru
   assert.equal(rebuilt, true);
   assert.equal(data.length, 5 * INSTANCE_FLOATS, "shadow + box + 2 placed bitmaps + box; unplaced bitmap skipped");
   assert.deepEqual(runs, [
-    { start: 0, count: 3, page: 0 },
-    { start: 3, count: 2, page: 1 },
+    { start: 0, count: 3, page: 0, blend: "normal" },
+    { start: 3, count: 2, page: 1, blend: "normal" },
   ]);
   const at = (i, o) => data[i * INSTANCE_FLOATS + o];
   assert.equal(at(0, 20), KIND_SHADOW);
@@ -188,73 +171,34 @@ test("DisplayList packs shadows under boxes, premultiplies colors, and splits ru
   assert.equal(list.instances(atlas).rebuilt, true, "an atlas repack rebuilds texel coordinates");
 });
 
-test("DisplayList scroll offsets are negated and carry every ancestor scroller's movement", () => {
+test("DisplayList puts how far each scroller has moved in that scroller's row", () => {
   const list = new DisplayList();
-  list.apply(
-    patch({
-      reset: true,
-      scrollers: [
-        { id: 1, parent: 0 },
-        { id: 5, parent: 1 },
-      ],
-      upsert: [box(1, 1, { scroller: 5 })],
-    }),
-  );
-  const offsets = list.scrollOffsets(new Float32Array([1, 0, 100, 5, 2, 30]));
-  const i1 = list.scrollerIndexOf(1);
-  const i5 = list.scrollerIndexOf(5);
-  assert.deepEqual([offsets[0], offsets[1]], [0, 0], "the viewport never moves");
-  assert.deepEqual([offsets[i1 * 4], offsets[i1 * 4 + 1]], [0, -100]);
-  assert.deepEqual([offsets[i5 * 4], offsets[i5 * 4 + 1]], [-2, -130]);
+  list.show([box(1, 1, { scroller: 5 }), box(2, 2, { scroller: 1 }), box(3, 3)], []);
   const { data } = list.instances(atlasOf(new Map()));
-  assert.equal(data[22], i5, "item instances carry their scroller's index");
+  const moved = new Map([[1, [0, -100]], [5, [-2, -130]], [8, [7, 7]]]);
+  const table = list.scrollData(moved);
+  const rowOf = (item) => data[item * INSTANCE_FLOATS + 22];
+  const at = (item) => Array.from(table.subarray(rowOf(item) * 4, rowOf(item) * 4 + 2));
+  assert.deepEqual([at(0), at(1), at(2)], [[-2, -130], [0, -100], [0, 0]]);
 });
 
 test("DisplayList clip table links each clip to its scroller and parent (3 texels per clip)", () => {
   const list = new DisplayList();
-  list.apply(
-    patch({
-      reset: true,
-      scrollers: [{ id: 5, parent: 0 }],
-      clips: [
-        { id: 7, parent: 0, scroller: 5, rect: rect(0, 0, 100, 50), radii: [8, 8, 8, 8] },
-        { id: 9, parent: 7, scroller: 0, rect: rect(10, 10, 20, 20), radii: [0, 0, 0, 0] },
-      ],
-      upsert: [box(1, 1, { clip: 9 })],
-    }),
+  list.show(
+    [box(1, 1, { clip: 9 })],
+    [
+      { id: 7, parent: 0, scroller: 5, rect: rect(0, 0, 100, 50), radii: [8, 8, 8, 8] },
+      { id: 9, parent: 7, scroller: 0, rect: rect(10, 10, 20, 20), radii: [0, 0, 0, 0] },
+    ],
   );
+  const { data } = list.instances(atlasOf(new Map()));
   const { data: table, count } = list.clipData();
   assert.equal(count, 2);
-  const c7 = list.clipIndexOf(7);
-  const c9 = list.clipIndexOf(9);
+  const [c7, c9, scroller5] = [0, 1, 1];
   assert.deepEqual(Array.from(table.subarray(c7 * 12, c7 * 12 + 8)), [0, 0, 100, 50, 8, 8, 8, 8]);
-  assert.deepEqual(Array.from(table.subarray(c7 * 12 + 8, c7 * 12 + 12)), [list.scrollerIndexOf(5), -1, 0, 0]);
+  assert.deepEqual(Array.from(table.subarray(c7 * 12 + 8, c7 * 12 + 12)), [scroller5, -1, 0, 0]);
   assert.deepEqual(Array.from(table.subarray(c9 * 12 + 8, c9 * 12 + 12)), [0, c7, 0, 0]);
-  const { data } = list.instances(atlasOf(new Map()));
   assert.equal(data[21], c9);
-});
-
-test("DisplayList pageStamp only moves for changes that touch the area a mirror reads", () => {
-  const list = new DisplayList();
-  list.apply(
-    patch({
-      reset: true,
-      scrollers: [{ id: 1, parent: 0 }],
-      upsert: [box(1, 1, { rect: rect(0, 0, 50, 50) }), box(2, 2, { rect: rect(500, 500, 50, 50), scroller: 1 })],
-    }),
-  );
-  const still = list.scrollOffsets(new Float32Array(0));
-  const near = [0, 0, 60, 60];
-  const far = [1000, 1000, 1100, 1100];
-  const nearStamp = list.pageStamp(near, still);
-  const farStamp = list.pageStamp(far, still);
-
-  list.apply(patch({ upsert: [box(2, 2, { rect: rect(500, 500, 50, 50), scroller: 1, fill: [1, 0, 0, 1] })] }));
-  assert.equal(list.pageStamp(near, still), nearStamp, "a change 450 px away leaves this mirror's stamp alone");
-  assert.equal(list.pageStamp(far, still), farStamp, "...and this one's");
-  const scrolled = list.scrollOffsets(new Float32Array([1, 480, 480]));
-  assert.ok(list.pageStamp(near, scrolled) > nearStamp, "scrolled under the mirror, the change is seen");
-  assert.ok(list.pageStamp([480, 480, 600, 600], still) > nearStamp);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -262,7 +206,7 @@ test("DisplayList pageStamp only moves for changes that touch the area a mirror 
 // pages, a hard 32 MiB budget, and compaction of space released by content scrolled away.
 // ---------------------------------------------------------------------------------------------
 
-import { ATLAS_BUDGET_BYTES, ATLAS_GAP, AtlasPlanner, nextPageSize, shelfFit } from "../src/engines/gpu/atlasPlanner.ts";
+import { ATLAS_BUDGET_BYTES, ATLAS_GAP, AtlasPlanner, nextPageSize, shelfFit } from "../src/engine/page/atlasPlanner.ts";
 
 test("shelfFit fills a shelf left to right, opens a new shelf for a much shorter bitmap, and reports full pages", () => {
   const page = { width: 100, height: 50, shelves: [], top: 0 };
@@ -457,100 +401,4 @@ test("snapRectToDevice rounds each edge to a whole device pixel, like a browser 
     deviceWidth: 2,
     deviceHeight: 2,
   });
-});
-
-// ---------------------------------------------------------------------------------------------
-// Scene capture: a full atlas never drops a bitmap silently
-// ---------------------------------------------------------------------------------------------
-
-/** An atlas with room for `capacity` bitmaps; `put` returns null when it has none. */
-class FullAtlas {
-  constructor(capacity) {
-    this.capacity = capacity;
-    this.placed = new Set();
-    this.generation = 0;
-  }
-  put(id, _source, width, height) {
-    if (!this.placed.has(id) && this.placed.size >= this.capacity) return null;
-    this.placed.add(id);
-    return { page: 0, x: 0, y: 0, width, height, pageWidth: 1024, pageHeight: 1024 };
-  }
-  release(id) {
-    this.placed.delete(id);
-  }
-  maybeCompact() {
-    return false;
-  }
-  get() {
-    return null;
-  }
-}
-
-test("SceneCapture frees bitmaps this capture no longer uses when the atlas is full, then retries", async () => {
-  const { SceneCapture } = await import("../src/engines/sceneCapture.ts");
-  const { DisplayList } = await import("../src/core/displayList.ts");
-  const atlas = new FullAtlas(2);
-  const capture = new SceneCapture({}, {}, atlas, new DisplayList(), () => {});
-  // A capture of the page as it was: two bitmaps fill the atlas.
-  capture.stamp = 1;
-  assert.ok(capture.place("a", 10, 10, {}, undefined));
-  assert.ok(capture.place("b", 10, 10, {}, undefined));
-  // The next capture (scrolled on) needs a new bitmap: the stale ones make room.
-  capture.stamp = 2;
-  assert.ok(capture.place("c", 10, 10, {}, undefined), "placed after freeing stale bitmaps");
-  assert.equal(capture.unsupported, "");
-  assert.equal(atlas.placed.size, 1, "only the new bitmap is left");
-  assert.deepEqual([...capture.resources.keys()], ["c"]);
-});
-
-test("SceneCapture hands a stage to the scene painter when this capture alone overflows the atlas", async () => {
-  const { SceneCapture } = await import("../src/engines/sceneCapture.ts");
-  const { DisplayList } = await import("../src/core/displayList.ts");
-  const atlas = new FullAtlas(2);
-  const capture = new SceneCapture({}, {}, atlas, new DisplayList(), () => {});
-  capture.stamp = 1;
-  assert.ok(capture.place("a", 10, 10, {}, undefined));
-  assert.ok(capture.place("b", 10, 10, {}, undefined));
-  // Everything placed belongs to this capture: nothing can be freed, so it can't draw it all.
-  assert.equal(capture.place("c", 10, 10, {}, undefined), null);
-  assert.equal(capture.unsupported, "atlas-full");
-});
-
-test("SceneCapture's deferred capture keeps new bitmaps out of the atlas until drained, one budget at a time", async () => {
-  const { SceneCapture } = await import("../src/engines/sceneCapture.ts");
-  const { DisplayList } = await import("../src/core/displayList.ts");
-  const atlas = new FullAtlas(8);
-  const capture = new SceneCapture({}, {}, atlas, new DisplayList(), () => {});
-  capture.stamp = 1;
-  capture.defer = true;
-  const a = capture.upload("a", 10, 10, {});
-  const b = capture.upload("b", 10, 10, {});
-  capture.defer = false;
-  assert.ok(a && b && a.id !== b.id, "the display list gets bitmap ids during the walk");
-  assert.equal(atlas.placed.size, 0, "nothing uploaded during the walk");
-  assert.equal(capture.queued, 2);
-  assert.ok(a.provisional, "an undrawn bitmap is redone by any capture that comes first");
-  assert.equal(capture.drain(0), "");
-  assert.equal(atlas.placed.size, 1, "a spent budget still draws one bitmap");
-  assert.equal(capture.drain(1000), "");
-  assert.equal(capture.queued, 0);
-  assert.deepEqual([...atlas.placed], [a.id, b.id]);
-  assert.ok(!a.provisional && !b.provisional);
-});
-
-test("SceneCapture hands a stage to the scene painter when a drain overflows the atlas", async () => {
-  const { SceneCapture } = await import("../src/engines/sceneCapture.ts");
-  const { DisplayList } = await import("../src/core/displayList.ts");
-  const atlas = new FullAtlas(1);
-  const capture = new SceneCapture({}, {}, atlas, new DisplayList(), () => {});
-  capture.stamp = 1;
-  capture.needsReset = false;
-  capture.defer = true;
-  capture.upload("a", 10, 10, {});
-  capture.upload("b", 10, 10, {});
-  capture.defer = false;
-  assert.equal(capture.drain(1000), "atlas-full");
-  assert.equal(capture.queued, 0, "the rest of the queue is dropped");
-  assert.equal(capture.unsupported, "", "the next capture starts clean");
-  assert.equal(capture.needsReset, true, "and rebuilds the display list");
 });

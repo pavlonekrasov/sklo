@@ -1,6 +1,6 @@
 // The package build must never let one tsup config delete another config's type declarations.
 //
-// tsup.config.ts exports three configs (index, controllers/index, core/index) that build at the
+// tsup.config.ts exports several configs (index, engine/index, core/index) that build at the
 // same time into the same `dist`. When a config sets `clean`, tsup 8's dts worker for that config
 // runs a `tsup:clean` rollup plugin at buildStart that deletes `**/*.d.{ts,mts,cts}` under the
 // whole outDir. If a sibling config's dts worker has already written its .d.ts by then (idle

@@ -1,55 +1,32 @@
 "use client";
 
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from "react";
-import {
-  createTabBarController,
-  type TabBarControllerOptions,
-} from "../controllers/tabBarController.ts";
-import type { AdaptiveLegibilityResult } from "../core/legibility.ts";
-import type { GlassActivePillStyle, GlassMaterialProps } from "../core/presets.ts";
-import type { LiquidGlassDiagnostics } from "../controllers/glassController.ts";
-import {
-  useContainerController,
-  useGlassContainer,
-  useGlassStage,
-  useStageBaseConfig,
-  useStageController,
-} from "../primitives/context.tsx";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { GlassIconDescriptor } from "../core/icon.ts";
-import { iconSlotContent, scrimStyleFor } from "./iconSlot.ts";
+import type { GlassActivePillStyle, GlassMaterialProps } from "../core/presets.ts";
+import { ScrollSense } from "../core/tabFold.ts";
+import { GlassToolbarGroup } from "./GlassToolbar.tsx";
+import { scrollerUnder } from "./scroller.ts";
+import { SelectionBar, TABS, type SelectionBarProps } from "./SelectionBar.tsx";
+import { TabBarFold } from "./tabBarFold.ts";
+import { useGlass, useMaterialProps } from "./useGlass.ts";
 
 export interface GlassTabItem {
   readonly id: string;
   readonly label: string;
   /**
-   * A React node, a framework-neutral `GlassIconDescriptor`, or a function of the tab's active
-   * state that returns either.
+   * A React node, a framework-neutral `GlassIconDescriptor`, or a function of whether the tab is
+   * selected that returns either.
    */
   readonly icon?:
     | ReactNode
     | GlassIconDescriptor
     | ((active: boolean) => ReactNode | GlassIconDescriptor);
-  /** Shown in place of `icon` while the tab is active (a filled glyph, say). */
+  /** Shown in place of `icon` while the tab is selected (e.g. a filled glyph). */
   readonly activeIcon?: ReactNode | GlassIconDescriptor;
   readonly ariaLabel?: string;
 }
 
 export type GlassTabBarSize = "compact" | "icons" | "text";
-
-export interface GlassTabBarDiagnostics {
-  readonly bar: LiquidGlassDiagnostics | null;
-  readonly loupe: LiquidGlassDiagnostics | null;
-  readonly legibility: AdaptiveLegibilityResult | null;
-}
 
 export interface GlassTabBarProps extends GlassMaterialProps {
   readonly items: readonly GlassTabItem[];
@@ -57,240 +34,119 @@ export interface GlassTabBarProps extends GlassMaterialProps {
   readonly onChange: (value: string) => void;
   readonly size?: GlassTabBarSize;
   readonly activePill?: GlassActivePillStyle;
-  /** Parks the lifted loupe between the first two tabs, for inspecting the optics. */
+  /** Holds the droplet between the first two tabs, to look at it. */
   readonly parkedLoupe?: boolean;
+  /**
+   * Folds the bar down to the selected tab while people scroll down the page, and unfolds it when they
+   * scroll up, tap it or come to it with the keyboard (default false).
+   */
+  readonly minimizeOnScroll?: boolean;
+  /**
+   * What goes with every tab, such as the song that is playing. It lies on glass of its own above the bar, and
+   * beside it while that is folded. With this or `minimizeOnScroll`, `className` and `style` go on the
+   * element around both.
+   */
+  readonly accessory?: ReactNode;
   readonly "aria-label"?: string;
   readonly className?: string;
   readonly style?: CSSProperties;
-  readonly onDiagnostics?: (diag: GlassTabBarDiagnostics) => void;
 }
 
-function tabIconContent(tab: GlassTabItem, active: boolean, idScope: string) {
-  const icon = active && tab.activeIcon !== undefined ? tab.activeIcon : tab.icon;
-  if (!icon) return { children: null };
-  return iconSlotContent(typeof icon === "function" ? icon(active) : icon, idScope);
-}
-
-const hasTabIcon = (tab: GlassTabItem) => tab.icon !== undefined || tab.activeIcon !== undefined;
-
-/** Glass tab bar (`role="tablist"`): resting pill that lifts into a refracting loupe on press/drag. */
-export function GlassTabBar({
-  items,
-  value,
-  onChange,
-  size = "compact",
-  variant,
-  shapeProfile,
-  refraction,
-  dispersion,
-  frost,
-  interactive,
-  adaptiveContrast,
-  engine,
-  motion,
-  optics,
-  activePill,
-  parkedLoupe = false,
-  "aria-label": ariaLabel = "Navigation tabs",
-  className,
-  style,
-  onDiagnostics,
-}: GlassTabBarProps) {
-  const stage = useGlassStage();
-  const container = useGlassContainer();
-  const stageController = useStageController();
-  const containerController = useContainerController();
-  // Preserve useId order for bridge/union keys and bar/loupe filter seeds.
-  const instanceId = useId();
-  const barGlassId = useId();
-  const loupeGlassId = useId();
-  const stageBaseConfig = useStageBaseConfig();
-
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const pillRef = useRef<HTMLDivElement>(null);
-  const barGlowRef = useRef<HTMLSpanElement>(null);
-  const loupeRef = useRef<HTMLDivElement>(null);
-  const loupeGlowRef = useRef<HTMLSpanElement>(null);
-  const ghostBarRef = useRef<HTMLDivElement>(null);
-  const trackRef = useRef<HTMLDivElement>(null);
-  const restThumbRef = useRef<HTMLDivElement>(null);
-  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const localSvgRef = useRef<SVGSVGElement>(null);
-  const [, setFlushRequests] = useState(0);
-  const requestFlush = useCallback(() => setFlushRequests((n) => n + 1), []);
-
-  const { hasStageSvg } = stage;
-
-  const input: TabBarControllerOptions = {
-    items,
-    value,
-    onChange,
-    size,
-    variant,
-    shapeProfile,
-    refraction,
-    dispersion,
-    frost,
-    interactive,
-    adaptiveContrast,
-    engine,
-    motion,
-    optics,
-    activePill,
-    parkedLoupe,
-    onDiagnostics,
-    stageView: stage,
-    stageBaseConfig,
-    containerView: container,
-  };
-
-  const [tabBar] = useState(() =>
-    createTabBarController(
-      {
-        root: () => wrapRef.current,
-        bar: () => pillRef.current,
-        barGlow: () => barGlowRef.current,
-        track: () => trackRef.current,
-        thumb: () => restThumbRef.current,
-        tabs: () => tabRefs.current,
-        loupe: () => loupeRef.current,
-        loupeGlow: () => loupeGlowRef.current,
-        ghostBar: () => ghostBarRef.current,
-        localSvg: () => localSvgRef.current,
-      },
-      stageController,
-      containerController,
-      input,
-      { instanceId, barIdBase: barGlassId, loupeIdBase: loupeGlassId, hostRenders: true, requestFlush },
-    ),
+/**
+ * Glass tab bar (`role="tablist"`). The selected tab lies under a pill that lifts off the bar as a
+ * droplet of glass when it is pressed or dragged, and pours over to another tab.
+ */
+export function GlassTabBar(props: GlassTabBarProps) {
+  const [given, { size = "compact", activePill, "aria-label": label = "Navigation tabs", minimizeOnScroll = false, accessory, ...rest }] =
+    useMaterialProps(props);
+  const material = useMemo<GlassMaterialProps>(
+    () => (activePill ? { ...given, optics: { ...given.optics, activePill } } : given),
+    [given, activePill],
   );
-  const {
-    config,
-    activeIndex: activeIdx,
-    shownIndex: shownTab,
-    scrubbing,
-    loupeLifted,
-    isRefractingLoupe,
-    isSolidPill,
-    useContentPath,
-    legibility: activeLegibility,
-  } = tabBar.render(input);
+  const bar = { ...rest, material, parts: TABS, size, label };
+  const hasAccessory = accessory !== undefined && accessory !== null && accessory !== false;
+  if (!minimizeOnScroll && !hasAccessory) return <SelectionBar {...bar} />;
+  return <FoldingBar {...bar} minimizes={minimizeOnScroll} accessory={hasAccessory ? accessory : null} />;
+}
+
+interface FoldingBarProps extends SelectionBarProps {
+  readonly minimizes: boolean;
+  readonly accessory: ReactNode;
+}
+
+function FoldingBar({ minimizes, accessory, className, style, ...bar }: FoldingBarProps) {
+  const group = useRef<HTMLDivElement>(null);
+  const fold = useRef<TabBarFold | null>(null);
+  const [asked, setFolded] = useState(false);
+  const isFolded = asked && minimizes;
+  const { options } = useGlass(bar.material);
+  const selected = Math.max(0, bar.items.findIndex((item) => item.id === bar.value));
 
   useLayoutEffect(() => {
-    tabBar.layout(input);
-  });
-  useEffect(() => () => tabBar.disconnect(), [tabBar]);
-  useEffect(() => {
-    tabBar.update(input);
-  });
+    if (!group.current) return;
+    const folding = (fold.current = new TabBarFold(group.current));
+    return () => folding.leave();
+  }, []);
+  const hasMoved = useRef(false);
+  useLayoutEffect(() => {
+    hasMoved.current ||= isFolded;
+    if (!fold.current || !hasMoved.current) return;
+    fold.current.feel = options.feel ?? null;
+    fold.current.turn(isFolded, selected);
+  }, [isFolded, selected, options.feel]);
 
-  const scrimStyle = scrimStyleFor(config.adaptiveContrast, activeLegibility);
+  const sense = useRef<{ readonly of: Element; readonly scroll: ScrollSense } | null>(null);
+  useEffect(() => {
+    const element = group.current;
+    if (!minimizes || !element) return;
+    const under = scrollerUnder(element);
+    sense.current = { of: under, scroll: new ScrollSense(under.scrollTop) };
+    const follow = ({ target }: Event) => {
+      const scrolled = target === document ? document.scrollingElement : (target as Element);
+      if (!scrolled || !sense.current) return;
+      if (sense.current.of !== scrolled) {
+        if (scrollerUnder(element) !== scrolled) return;
+        sense.current = { of: scrolled, scroll: new ScrollSense(scrolled.scrollTop) };
+      }
+      const { scrollTop, scrollHeight, clientHeight } = scrolled;
+      const next = sense.current.scroll.follow(scrollTop, scrollHeight - clientHeight);
+      // Whoever is on it with the keyboard keeps all of it.
+      if (next !== null) setFolded(next && !element.querySelector(":focus-visible"));
+    };
+    const passive = { passive: true, capture: true };
+    window.addEventListener("scroll", follow, passive);
+    return () => window.removeEventListener("scroll", follow, passive);
+  }, [minimizes]);
+
+  const unfold = () => {
+    setFolded(false);
+    if (sense.current) sense.current.scroll.turn(false, sense.current.of.scrollTop);
+  };
 
   return (
     <div
-      ref={wrapRef}
-      className={className ? `lgw-tabbar-wrap ${className}` : "lgw-tabbar-wrap"}
+      ref={group}
+      className={`lgw-tabbar-group${className ? ` ${className}` : ""}`}
       style={style}
+      data-minimized={isFolded || undefined}
+      onFocus={(event) => {
+        if (isFolded && event.target.closest('[role="tab"]') && event.target.matches(":focus-visible")) unfold();
+      }}
+      onClickCapture={(event) => {
+        const { target } = event;
+        if (!isFolded || !(target instanceof Element) || !target.closest(".lgw-tabbar")) return;
+        // Folded it is one button, whichever of its tabs is hit.
+        event.preventDefault();
+        event.stopPropagation();
+        unfold();
+      }}
     >
-      {!hasStageSvg && (
-        <svg ref={localSvgRef} className="lgw-svg-host" aria-hidden="true" focusable="false" />
+      {accessory !== null && (
+        <GlassToolbarGroup {...bar.material} role="group" className="lgw-tabbar-group__accessory">
+          {accessory}
+        </GlassToolbarGroup>
       )}
-
-      <div
-        ref={pillRef}
-        className={`lgw-glass-surface lgw-tabbar lgw-tabbar--${size}${scrubbing ? " is-scrubbing" : ""}`}
-        role="tablist"
-        aria-label={ariaLabel}
-      >
-        <div className="lgw-scrim" style={scrimStyle} aria-hidden="true" />
-        <span ref={barGlowRef} className="lgw-touch-glow" aria-hidden="true" />
-
-        <div
-          ref={trackRef}
-          className="lgw-tabbar__track"
-          onKeyDown={(e) => tabBar.keyDown(e)}
-          onPointerDown={(e) => tabBar.pointerDown(e)}
-          onPointerMove={(e) => tabBar.pointerMove(e)}
-          onPointerUp={(e) => tabBar.pointerUp(e)}
-          onPointerCancel={(e) => tabBar.pointerCancel(e)}
-        >
-          <div
-            ref={restThumbRef}
-            className={`lgw-tabbar__thumb lgw-tabbar__thumb--${config.activePill}`}
-            aria-hidden="true"
-          />
-
-          {items.map((tab, idx) => {
-            const isActive = idx === shownTab;
-            const isSelected = idx === activeIdx;
-            return (
-              <button
-                key={tab.id}
-                ref={(el) => {
-                  tabRefs.current[idx] = el;
-                }}
-                type="button"
-                role="tab"
-                tabIndex={isSelected ? 0 : -1}
-                aria-selected={isSelected}
-                aria-label={tab.ariaLabel ?? tab.label}
-                className={`lgw-tab${isActive ? " is-active" : ""}${isSolidPill && isActive ? " is-inverted" : ""}`}
-                onClick={() => tabBar.tabClick(idx)}
-              >
-                {size !== "text" && hasTabIcon(tab) && (
-                  <span
-                    className="lgw-tab__icon"
-                    aria-hidden="true"
-                    {...tabIconContent(tab, isActive, `${instanceId}-${idx}`)}
-                  />
-                )}
-                {size !== "icons" && <span className="lgw-tab__label">{tab.label}</span>}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {isRefractingLoupe && (
-        <div
-          ref={loupeRef}
-          className={`lgw-glass-surface lgw-loupe lgw-loupe--${size}${loupeLifted ? " is-lifted" : ""}${useContentPath ? " is-aave-content" : ""}`}
-          aria-hidden="true"
-        >
-          {useContentPath && <div className="lgw-scrim" style={scrimStyle} aria-hidden="true" />}
-          <span ref={loupeGlowRef} className="lgw-touch-glow" aria-hidden="true" />
-          {useContentPath && (
-            <div className="lgw-loupe__content-clip" aria-hidden="true">
-              <div
-                ref={ghostBarRef}
-                className={`lgw-loupe__ghost-bar lgw-tabbar--${size}`}
-                aria-hidden="true"
-                inert
-              >
-                <div className="lgw-tabbar__track">
-                  {items.map((tab, idx) => {
-                    const isActive = idx === shownTab;
-                    return (
-                      <div
-                        key={tab.id}
-                        className={`lgw-tab${isActive ? " is-active" : ""}${isSolidPill && isActive ? " is-inverted" : ""}`}
-                      >
-                        {size !== "text" && hasTabIcon(tab) && (
-                          <span
-                            className="lgw-tab__icon"
-                            {...tabIconContent(tab, isActive, `${instanceId}-${idx}-ghost`)}
-                          />
-                        )}
-                        {size !== "icons" && <span className="lgw-tab__label">{tab.label}</span>}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
+      <SelectionBar {...bar} folded={isFolded} />
     </div>
   );
 }

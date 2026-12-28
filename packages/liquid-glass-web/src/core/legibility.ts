@@ -1,4 +1,5 @@
 import { contrastRatio, relativeLuminance, type SRGB } from "./color.ts";
+import { clamp01 } from "./math.ts";
 
 export type LegibilityPolarity = "light" | "dark";
 
@@ -16,50 +17,36 @@ export interface PolarityObservation {
 export interface AdaptiveLegibilityOptions {
   /** Opacity of the tint already painted (0..1). */
   readonly baseTintAlpha?: number;
-  /** Current tint RGB (defaults to the polarity's neutral scrim color). */
-  readonly baseTintRgb?: SRGB;
-  /** Minimum contrast ratio to hold across the sampled points (default 5.0). */
-  readonly targetContrast?: number;
   /** Previously committed polarity, for hysteresis. */
   readonly previousPolarity?: LegibilityPolarity;
-  /** Area-weighted samples used to choose polarity (defaults to samples). */
-  readonly polaritySamples?: readonly SRGB[];
-  /** Optional locked polarity when adaptiveContrast is disabled. */
+  /** The polarity to use whatever the backdrop is. */
   readonly forcedPolarity?: LegibilityPolarity;
+  /** The lowest contrast ratio to hold (default 5): more where text is faint, or lies on a fill. */
+  readonly contrast?: number;
 }
 
 export interface AdaptiveLegibilityResult {
   readonly polarity: LegibilityPolarity;
-  readonly foregroundRgb: SRGB;
   readonly scrimRgb: SRGB;
-  /** Plateau opacity that holds targetContrast at the worst pixel. */
-  readonly totalPlateauAlpha: number;
   /** Extra scrim alpha drawn over baseTintAlpha (0..0.85). */
   readonly scrimAlpha: number;
-  /** Text-shadow opacity (0.22..0.66), scaled by the backdrop's luminance spread. */
-  readonly guardAlpha: number;
   /** Lowest contrast ratio across the samples after the scrim. */
   readonly worstContrast: number;
-  /** Mean contrast ratio across the samples after the scrim. */
-  readonly meanContrast: number;
-  /** Luminance spread (max - min) behind the glass surface. */
-  readonly luminanceSpread: number;
 }
 
 const LIGHT_FG: SRGB = [255, 255, 255];
 const DARK_FG: SRGB = [10, 12, 18];
-export const DARK_SCRIM_RGB: SRGB = [12, 16, 26];
-export const LIGHT_SCRIM_RGB: SRGB = [250, 251, 254];
-const DEFAULT_TARGET_CONTRAST = 5.0;
+const DARK_SCRIM_RGB: SRGB = [12, 16, 26];
+const LIGHT_SCRIM_RGB: SRGB = [250, 251, 254];
+/** The lowest contrast ratio that is held across the samples. */
+const TARGET_CONTRAST = 5;
 const MAX_PLATEAU_ALPHA = 0.78;
 
 /** Hysteresis thresholds on mean luminance, so polarity doesn't flicker over small bright or dark patches. */
-export const FLIP_TO_DARK_INK_LUM = 0.56;
-export const FLIP_TO_LIGHT_INK_LUM = 0.24;
+const FLIP_TO_DARK_INK_LUM = 0.56;
+const FLIP_TO_LIGHT_INK_LUM = 0.24;
 export const DEFAULT_POLARITY_DWELL_MS = 220;
 const INITIAL_POLARITY_LUM = 0.38;
-
-const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
 function blendOver(fg: SRGB, bg: SRGB, alpha: number): SRGB {
   const a = clamp01(alpha);
@@ -67,90 +54,40 @@ function blendOver(fg: SRGB, bg: SRGB, alpha: number): SRGB {
   return [fg[0] * a + bg[0] * inv, fg[1] * a + bg[1] * inv, fg[2] * a + bg[2] * inv];
 }
 
-function worstContrastWithScrim(
-  fgLum: number,
+/** The lowest contrast ratio of text over `samples` with the tint of `scrimRgb` and a scrim over it. */
+function worstContrast(
+  textLum: number,
   scrimRgb: SRGB,
   scrimAlpha: number,
-  baseTintRgb: SRGB,
   baseTintAlpha: number,
   samples: readonly SRGB[],
-): { worst: number; mean: number } {
-  let worst = Infinity;
-  let sum = 0;
-  for (const bg of samples) {
-    const afterBase = blendOver(baseTintRgb, bg, baseTintAlpha);
-    const afterScrim = blendOver(scrimRgb, afterBase, scrimAlpha);
-    const ratio = contrastRatio(fgLum, relativeLuminance(afterScrim));
-    if (ratio < worst) worst = ratio;
-    sum += ratio;
-  }
-  return { worst, mean: sum / samples.length };
+): number {
+  const ratios = samples.map((bg) => {
+    const tinted = blendOver(scrimRgb, bg, baseTintAlpha);
+    return contrastRatio(textLum, relativeLuminance(blendOver(scrimRgb, tinted, scrimAlpha)));
+  });
+  return Math.min(...ratios);
 }
 
-function solvePole(
-  polarity: LegibilityPolarity,
-  samples: readonly SRGB[],
-  baseTintRgb: SRGB,
-  baseTintAlpha: number,
-  targetContrast: number,
-) {
-  const fgRgb = polarity === "light" ? LIGHT_FG : DARK_FG;
+/** The smallest scrim with which text of `polarity` reaches the `target` contrast. */
+function solveScrim(polarity: LegibilityPolarity, samples: readonly SRGB[], baseTintAlpha: number, target: number) {
   const scrimRgb = polarity === "light" ? DARK_SCRIM_RGB : LIGHT_SCRIM_RGB;
-  const fgLum = relativeLuminance(fgRgb);
+  const textLum = relativeLuminance(polarity === "light" ? LIGHT_FG : DARK_FG);
+  const worst = (alpha: number) => worstContrast(textLum, scrimRgb, alpha, baseTintAlpha, samples);
+  if (worst(0) >= target) return { scrimRgb, scrimAlpha: 0, worstContrast: worst(0) };
 
-  const atZero = worstContrastWithScrim(fgLum, scrimRgb, 0, baseTintRgb, baseTintAlpha, samples);
-  if (atZero.worst >= targetContrast) {
-    return {
-      polarity,
-      fgRgb,
-      scrimRgb,
-      scrimAlpha: 0,
-      totalPlateauAlpha: baseTintAlpha,
-      worstContrast: atZero.worst,
-      meanContrast: atZero.mean,
-    };
-  }
-
-  const maxScrim = clamp01((MAX_PLATEAU_ALPHA - baseTintAlpha) / Math.max(0.05, 1 - baseTintAlpha));
   let lo = 0;
-  let hi = maxScrim;
+  let hi = clamp01((MAX_PLATEAU_ALPHA - baseTintAlpha) / Math.max(0.05, 1 - baseTintAlpha));
   for (let i = 0; i < 24; i++) {
     const mid = 0.5 * (lo + hi);
-    const { worst } = worstContrastWithScrim(
-      fgLum,
-      scrimRgb,
-      mid,
-      baseTintRgb,
-      baseTintAlpha,
-      samples,
-    );
-    if (worst >= targetContrast) hi = mid;
+    if (worst(mid) >= target) hi = mid;
     else lo = mid;
   }
-
   const scrimAlpha = +hi.toFixed(3);
-  const solved = worstContrastWithScrim(
-    fgLum,
-    scrimRgb,
-    scrimAlpha,
-    baseTintRgb,
-    baseTintAlpha,
-    samples,
-  );
-  const totalPlateauAlpha = clamp01(baseTintAlpha + scrimAlpha * (1 - baseTintAlpha));
-
-  return {
-    polarity,
-    fgRgb,
-    scrimRgb,
-    scrimAlpha,
-    totalPlateauAlpha,
-    worstContrast: solved.worst,
-    meanContrast: solved.mean,
-  };
+  return { scrimRgb, scrimAlpha, worstContrast: worst(scrimAlpha) };
 }
 
-/** How long a new polarity must hold before it is committed. */
+/** Commits a new polarity once it has held for `dwellMs`, or at once for 0. */
 export function stabilizePolarity(
   state: Readonly<PolarityStabilityState>,
   observed: LegibilityPolarity,
@@ -171,14 +108,14 @@ export function stabilizePolarity(
     };
   }
 
-  if (state.candidate !== observed || state.candidateSince === null) {
+  if (dwellMs > 0 && (state.candidate !== observed || state.candidateSince === null)) {
     return {
       state: { committed: state.committed, candidate: observed, candidateSince: atMs },
       committed: null,
     };
   }
 
-  if (atMs - state.candidateSince < dwellMs) {
+  if (state.candidateSince !== null && atMs - state.candidateSince < dwellMs) {
     return { state: { ...state }, committed: null };
   }
 
@@ -189,59 +126,30 @@ export function stabilizePolarity(
 }
 
 /**
- * Picks text polarity from mean backdrop luminance (with hysteresis), then the
- * smallest uniform scrim opacity that reaches targetContrast.
+ * Picks text polarity from mean backdrop luminance (with hysteresis), then the smallest uniform scrim
+ * that keeps the text readable.
  */
 export function solveAdaptiveLegibility(
   samples: readonly SRGB[],
-  options?: AdaptiveLegibilityOptions,
+  options: AdaptiveLegibilityOptions = {},
 ): AdaptiveLegibilityResult {
-  const safeSamples: readonly SRGB[] = samples.length > 0 ? samples : [[14, 18, 28]];
-  const polSamples: readonly SRGB[] =
-    options?.polaritySamples && options.polaritySamples.length > 0
-      ? options.polaritySamples
-      : safeSamples;
-  const baseTintAlpha = clamp01(options?.baseTintAlpha ?? 0.18);
-  const targetContrast = options?.targetContrast ?? DEFAULT_TARGET_CONTRAST;
-
-  const contrastLums = safeSamples.map(relativeLuminance);
-  const luminanceSpread = Math.max(...contrastLums) - Math.min(...contrastLums);
-  const meanLum =
-    polSamples.reduce((sum, rgb) => sum + relativeLuminance(rgb), 0) / polSamples.length;
-
-  let polarity: LegibilityPolarity;
-  if (options?.forcedPolarity) {
-    polarity = options.forcedPolarity;
-  } else if (options?.previousPolarity === "light") {
-    polarity = meanLum > FLIP_TO_DARK_INK_LUM ? "dark" : "light";
-  } else if (options?.previousPolarity === "dark") {
-    polarity = meanLum < FLIP_TO_LIGHT_INK_LUM ? "light" : "dark";
-  } else {
-    polarity = meanLum >= INITIAL_POLARITY_LUM ? "dark" : "light";
-  }
-
-  const adaptiveTint = !options?.forcedPolarity;
-  const baseRgb = adaptiveTint
-    ? polarity === "light"
-      ? DARK_SCRIM_RGB
-      : LIGHT_SCRIM_RGB
-    : (options?.baseTintRgb ?? (polarity === "light" ? DARK_SCRIM_RGB : LIGHT_SCRIM_RGB));
-
-  const chosen = solvePole(polarity, safeSamples, baseRgb, baseTintAlpha, targetContrast);
-  const smoothScrim = chosen.scrimAlpha < 0.01 ? 0 : Math.ceil(chosen.scrimAlpha * 50) / 50;
-
-  const textureRisk = clamp01((luminanceSpread - 0.18) / 0.55);
-  const guardAlpha = +(0.22 + 0.44 * textureRisk).toFixed(2);
-
+  const seen: readonly SRGB[] = samples.length > 0 ? samples : [[14, 18, 28]];
+  const luminance = seen.reduce((sum, rgb) => sum + relativeLuminance(rgb), 0) / seen.length;
+  const { forcedPolarity, previousPolarity } = options;
+  const darkFrom =
+    previousPolarity === "light"
+      ? FLIP_TO_DARK_INK_LUM
+      : previousPolarity === "dark"
+        ? FLIP_TO_LIGHT_INK_LUM
+        : INITIAL_POLARITY_LUM;
+  const polarity = forcedPolarity ?? (luminance >= darkFrom ? "dark" : "light");
+  const { baseTintAlpha = 0.18, contrast = TARGET_CONTRAST } = options;
+  const { scrimRgb, scrimAlpha, worstContrast } = solveScrim(polarity, seen, clamp01(baseTintAlpha), contrast);
   return {
-    polarity: chosen.polarity,
-    foregroundRgb: chosen.fgRgb,
-    scrimRgb: chosen.scrimRgb,
-    totalPlateauAlpha: +chosen.totalPlateauAlpha.toFixed(3),
-    scrimAlpha: +smoothScrim.toFixed(2),
-    guardAlpha,
-    worstContrast: +chosen.worstContrast.toFixed(2),
-    meanContrast: +chosen.meanContrast.toFixed(2),
-    luminanceSpread: +luminanceSpread.toFixed(3),
+    polarity,
+    scrimRgb,
+    // In steps, so that it doesn't shimmer.
+    scrimAlpha: scrimAlpha < 0.01 ? 0 : Math.ceil(scrimAlpha * 50) / 50,
+    worstContrast: +worstContrast.toFixed(2),
   };
 }

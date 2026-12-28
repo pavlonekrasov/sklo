@@ -6,13 +6,13 @@ import {
   exportFilename,
   generateLabCode,
   generateLabPrompt,
-  type ExportableLabConfig,
   type ExportFormat,
   type ExportScope,
+  type TunedGlass,
 } from "../lib/labExport";
+import { copyText } from "../lib/copyText";
+import { ChosenPlate } from "./GlidingPlate";
 import "./CopyCodeDrawer.css";
-
-export type { ExportableLabConfig } from "../lib/labExport";
 
 interface Option<T extends string> {
   readonly id: T;
@@ -39,43 +39,13 @@ function rovingIndex(key: string, index: number, count: number, includeVertical 
   return null;
 }
 
-/** Writes text to the clipboard, falling back to an off-screen textarea when navigator.clipboard is blocked. */
-async function copyTextToClipboard(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Fall through to execCommand fallback (non-HTTPS origins, restricted permissions).
-  }
-  const active = document.activeElement as HTMLElement | null;
-  const textarea = document.createElement("textarea");
-  textarea.value = text;
-  textarea.setAttribute("readonly", "");
-  textarea.style.position = "fixed";
-  textarea.style.top = "-9999px";
-  textarea.style.opacity = "0";
-  document.body.appendChild(textarea);
-  textarea.select();
-  let ok = false;
-  try {
-    ok = document.execCommand("copy");
-  } catch {
-    ok = false;
-  }
-  document.body.removeChild(textarea);
-  active?.focus?.();
-  return ok;
-}
-
 export function CopyCodeDrawer({
   open,
   config,
   onClose,
 }: {
   open: boolean;
-  config: ExportableLabConfig;
+  config: TunedGlass;
   onClose: () => void;
 }) {
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
@@ -199,7 +169,7 @@ export function CopyCodeDrawer({
   };
 
   const handleCopy = async () => {
-    const ok = await copyTextToClipboard(output);
+    const ok = await copyText(output);
     setCopyStatus(ok ? "copied" : "failed");
     if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
     copyTimerRef.current = window.setTimeout(() => {
@@ -239,6 +209,7 @@ export function CopyCodeDrawer({
         </div>
         <div className="lab-drawer__bar">
           <div className="lab-drawer__tabs" role="tablist" aria-label="Format">
+            <ChosenPlate chosen={format} />
             {EXPORT_FORMATS.map((option, idx) => {
               const isSelected = option.id === format;
               return (
@@ -263,6 +234,7 @@ export function CopyCodeDrawer({
             })}
           </div>
           <div className="lab-drawer__tabs" role="radiogroup" aria-label="What to export">
+            <ChosenPlate chosen={scope} />
             {EXPORT_SCOPES.map((option, idx) => {
               const isSelected = option.id === scope;
               return (

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-test("library CSS enforces -webkit-backdrop-filter order, border-radius: inherit, and all 4 a11y media queries", () => {
+test("library CSS enforces -webkit-backdrop-filter order, no mask-mode: luminance, and all 4 a11y media queries", () => {
   const css = readFileSync(new URL("../src/styles/styles.css", import.meta.url), "utf8").replace(
     /\/\*[\s\S]*?\*\//g,
     "",
@@ -20,26 +20,8 @@ test("library CSS enforces -webkit-backdrop-filter order, border-radius: inherit
     );
   }
 
-  // ::before and ::after on .lgw-glass-surface must inherit border-radius
-  assert.match(
-    css,
-    /\.lgw-glass-surface\[data-lgw-lit\]::before[\s\S]*?border-radius:\s*inherit/,
-    "Beer-Lambert ::before must set border-radius: inherit",
-  );
-  assert.match(
-    css,
-    /\.lgw-glass-surface\[data-lgw-lit\]::after[\s\S]*?border-radius:\s*inherit/,
-    "Fresnel ::after must set border-radius: inherit",
-  );
-
-  // Animating background-color on ::before flashes white in Chromium
-  const beforeBlock =
-    /\.lgw-glass-surface\[data-lgw-lit\]::before\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
-  assert.equal(
-    /transition\s*:[^;]*background-color/.test(beforeBlock),
-    false,
-    "::before must never transition background-color when -webkit-mask-box-image is used",
-  );
+  // Rule W1: never rely on CSS mask-mode: luminance
+  assert.equal(/mask-mode\s*:\s*luminance/.test(css), false, "mask-mode: luminance is forbidden (Rule W1)");
 
   // All 4 accessibility media queries must be honored
   assert.match(css, /prefers-reduced-motion:\s*reduce/);
@@ -47,38 +29,33 @@ test("library CSS enforces -webkit-backdrop-filter order, border-radius: inherit
   assert.match(css, /prefers-contrast:\s*more/);
   assert.match(css, /forced-colors:\s*active/);
 
-  // Non-interactive loupe overlays must never inherit pointer-events: auto from .lgw-chrome
+  // They make every pane light until a script has given it an ink. A dark page's own text would vanish on that.
+  for (const setting of ["prefers-reduced-transparency: reduce", "prefers-contrast: more"]) {
+    const block = css.slice(css.indexOf("{", css.lastIndexOf(`(${setting})`)));
+    assert.match(block.slice(0, block.search(/\n}/)), /\.lgw-glass-surface:not\(\[data-fg\]\) \{ color: rgb\(10 12 18/, setting);
+  }
+
+  // Shared GL canvases must never intercept pointer events
   assert.match(
     css,
-    /\.lgw-chrome\s+\.lgw-glass-surface:not\(\.lgw-loupe\):not\(\.lgw-switch__loupe\):not\(\.lgw-slider__loupe\)/,
-    ".lgw-chrome must exclude .lgw-loupe overlays from pointer-events: auto so active-tab scrubbing works",
+    /\.lgw-gl-canvas\s*\{[^}]*pointer-events:\s*none/s,
+    ".lgw-gl-canvas must set pointer-events: none",
   );
 
-  // Cross-tier .interactive() touch glow layer must stay non-interactive, clipped, z-index >= 0 (z-index: -1 stalls Chromium ~410ms), hidden on Tier 0 and a11y fallbacks
-  const touchGlowBlock = /\.lgw-touch-glow\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
-  assert.match(
-    css,
-    /\.lgw-touch-glow\s*\{[^}]*pointer-events:\s*none[^}]*border-radius:\s*inherit/s,
-    ".lgw-touch-glow must set pointer-events: none and border-radius: inherit",
-  );
+  // ScrollEdge tint uses flat background + alpha mask (avoids Chromium color-mix oklch hue drop)
   assert.equal(
-    /z-index:\s*-/.test(touchGlowBlock),
+    /color-mix\(in oklch/.test(css),
     false,
-    ".lgw-touch-glow must NOT use negative z-index (stalls Chromium backdrop-filter compositor ~410ms)",
+    "styles.css must not use color-mix(in oklch, ...) on scroll edge tint",
   );
-  assert.match(
-    css,
-    /\[data-hic-webgl="true"\][\s\S]*?\.lgw-touch-glow[\s\S]*?visibility:\s*hidden/,
-    "Tier 0 WebGL2 already draws touch glow so DOM .lgw-touch-glow must be hidden there",
-  );
-  assert.equal(
-    /radial-gradient/.test(touchGlowBlock),
-    false,
-    ".lgw-touch-glow must not paint a milky radial spotlight over refracted glass or labels",
-  );
-  assert.equal(
-    /\[data-fg="dark"\]\s*\.lgw-touch-glow/.test(css),
-    false,
-    "light-mode .lgw-touch-glow must not add a white wash over dark labels",
-  );
+});
+
+test("controls blur what is behind them only as a fallback, never while they wait for the engine", () => {
+  const css = readFileSync(new URL("../src/styles/styles.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const blurred = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter(([, , body]) => /backdrop-filter:[^;]*blur\(/.test(body))
+    .flatMap(([, selectors]) => selectors.split(",").map((selector) => selector.trim()))
+    .filter((selector) => !selector.startsWith(".lgw-scroll-edge"));
+  // `:where` adds no weight, so Reduce Transparency and Increase Contrast can still turn it off.
+  assert.deepEqual(blurred, ['.lgw-glass-surface:where([data-glass-mode="frost"])']);
 });

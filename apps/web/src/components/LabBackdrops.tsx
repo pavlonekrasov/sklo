@@ -4,44 +4,51 @@ import { useEffect, useRef } from "react";
 
 export type LabBackdropId = "plasma" | "ribbon" | "feed" | "grid" | "split";
 
-export const FEED_CARDS = [
+const FEED_CARDS = [
   {
     title: "Blue",
     subtitle: "Bright highlight on deep blue",
     theme: "alpine",
-    samples: "29,62,114;43,125,233;13,27,42",
   },
   {
     title: "Neon",
     subtitle: "Pink and cyan on near-black",
     theme: "shibuya",
-    samples: "11,16,38;26,11,46;255,46,147;0,229,255",
   },
   {
     title: "Citrus",
     subtitle: "Saturated stripes for color edges",
     theme: "citrus",
-    samples: "255,81,47;240,152,25;255,224,0",
   },
   {
     title: "White",
     subtitle: "Thin ruled lines on white",
     theme: "mono",
-    samples: "255,255,255;242,242,242",
   },
   {
     title: "Dusk",
     subtitle: "Soft warm gradient",
     theme: "sunset",
-    samples: "44,30,90;200,75,107;255,123,84;255,154,90",
   },
   {
     title: "Moss",
     subtitle: "Dark green with a bright spot",
     theme: "emerald",
-    samples: "15,81,50;7,34,27;52,232,158",
   },
 ] as const;
+
+const PLASMA_WIDTH = 200;
+const PLASMA_HEIGHT = 120;
+const PLASMA_SHADES = 2048;
+
+/** The colours from the lowest to the highest point of the plasma, as ABGR. */
+const plasmaColors = Uint32Array.from({ length: PLASMA_SHADES + 1 }, (_, i) => {
+  const height = (i / PLASMA_SHADES) * 2 - 1;
+  const ridge = Math.max(0, Math.sin((height + 0.16) * Math.PI)) ** 1.75;
+  const core = ridge ** 2.8;
+  const [r, g, b] = [6 + ridge * 162 + core * 28, 32 + ridge * 104 + core * 24, 50 - ridge * 8].map(Math.round);
+  return (255 << 24) | (b << 16) | (g << 8) | r;
+});
 
 export function LiquidPlasmaBackdrop({ paused = false }: { paused?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -52,47 +59,36 @@ export function LiquidPlasmaBackdrop({ paused = false }: { paused?: boolean }) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const W = 200;
-    const H = 120;
+    const W = PLASMA_WIDTH;
+    const H = PLASMA_HEIGHT;
     canvas.width = W;
     canvas.height = H;
     const img = ctx.createImageData(W, H);
-    const data = img.data;
+    const pixels = new Uint32Array(img.data.buffer);
+    // The part of the swirl that is the same all the way down a column: x and y in turn.
+    const columns = new Float32Array(W * 2);
 
     let raf = 0;
     let t = 1.8;
 
     const renderFrame = (time: number) => {
+      for (let x = 0; x < W; x++) {
+        const nx = ((x / W) * 2 - 1) * 1.6;
+        columns[2 * x] = nx * 1.15 + 0.34 * Math.cos(nx * 2.6 - time * 0.28);
+        columns[2 * x + 1] = 0.65 * Math.cos(nx * 2.7 - time * 0.36);
+      }
       for (let y = 0; y < H; y++) {
         const ny = (y / H) * 2 - 1;
+        const rowX = 0.65 * Math.sin(ny * 2.9 + time * 0.42);
+        const rowY = ny * 1.15 + 0.34 * Math.sin(ny * 3 + time * 0.32);
         for (let x = 0; x < W; x++) {
-          const nx = ((x / W) * 2 - 1) * 1.6;
-          const wx =
-            nx * 1.15 +
-            0.65 * Math.sin(ny * 2.9 + time * 0.42) +
-            0.34 * Math.cos(nx * 2.6 - time * 0.28);
-          const wy =
-            ny * 1.15 +
-            0.65 * Math.cos(nx * 2.7 - time * 0.36) +
-            0.34 * Math.sin(ny * 3.0 + time * 0.32);
-
-          const v1 = Math.sin(wx * 3.8 + wy * 2.4 + time * 0.22);
-          const v2 = Math.cos(wx * 2.9 - wy * 3.9 - time * 0.18);
-          const v3 = Math.sin(Math.hypot(wx * 1.65, wy * 1.65) * 4.1 - time * 0.3);
-
-          const raw = (v1 + v2 + v3) / 3;
-          const ridge = Math.pow(Math.max(0, Math.sin((raw + 0.16) * Math.PI)), 1.75);
-          const core = Math.pow(ridge, 2.8);
-
-          const r = Math.min(206, Math.round(6 + ridge * 162 + core * 28));
-          const g = Math.min(162, Math.round(32 + ridge * 104 + core * 24));
-          const b = Math.min(72, Math.round(36 + (1 - ridge) * 14 + ridge * 6));
-
-          const idx = (y * W + x) * 4;
-          data[idx] = r;
-          data[idx + 1] = g;
-          data[idx + 2] = b;
-          data[idx + 3] = 255;
+          const wx = columns[2 * x] + rowX;
+          const wy = columns[2 * x + 1] + rowY;
+          const sum =
+            Math.sin(wx * 3.8 + wy * 2.4 + time * 0.22) +
+            Math.cos(wx * 2.9 - wy * 3.9 - time * 0.18) +
+            Math.sin(Math.sqrt(wx * wx + wy * wy) * 6.765 - time * 0.3);
+          pixels[y * W + x] = plasmaColors[Math.round((sum / 3 + 1) * (PLASMA_SHADES / 2))];
         }
       }
       ctx.putImageData(img, 0, 0);
@@ -136,7 +132,7 @@ export function LiquidPlasmaBackdrop({ paused = false }: { paused?: boolean }) {
 
   return (
     <div className="lab-plasma" aria-hidden="true">
-      <canvas ref={canvasRef} className="lab-plasma__canvas" data-lgw-backdrop="" />
+      <canvas ref={canvasRef} className="lab-plasma__canvas" />
       <div className="lab-plasma__vignette" />
     </div>
   );
@@ -154,11 +150,7 @@ export function TwistedRibbonBackdrop() {
   ];
 
   return (
-    <div
-      className="lab-ribbon"
-      data-lgw-bg-samples="16,12,56;76,29,149;217,119,6;255,42,109;61,220,151"
-      aria-hidden="true"
-    >
+    <div className="lab-ribbon" aria-hidden="true">
       <svg className="lab-ribbon__svg" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
         <defs>
           <radialGradient id="lgw-ribbon-bg-1" cx="76%" cy="38%" r="58%">
@@ -246,11 +238,7 @@ export function DaylightFeedBackdrop({
 
       <div className="lab-feed__grid">
         {cards.map((card) => (
-          <article
-            key={card.key}
-            className={`lab-card lab-card--${card.theme}`}
-            data-lgw-bg-samples={card.samples}
-          >
+          <article key={card.key} className={`lab-card lab-card--${card.theme}`}>
             <div />
             <div className="lab-card__content">
               <h3>{card.title}</h3>
@@ -265,11 +253,7 @@ export function DaylightFeedBackdrop({
           Press a tab and drag across the bar. The lifted lens should bend this line without
           doubling it.
         </p>
-        <div
-          className="lab-barcode"
-          aria-hidden="true"
-          data-lgw-bg-samples="15,17,22;255,255,255;0,122,255;255,45,85"
-        />
+        <div className="lab-barcode" aria-hidden="true" />
       </section>
     </div>
   );
@@ -279,22 +263,13 @@ export function OpticsGridBackdrop() {
   return (
     <div className="lab-optics-grid">
       <div className="lab-optics-grid__bands">
-        <div
-          className="lab-optics-band lab-optics-band--rulings"
-          data-lgw-bg-samples="255,255,255;214,214,214"
-        >
+        <div className="lab-optics-band lab-optics-band--rulings">
           <span>1 px grid</span>
         </div>
-        <div
-          className="lab-optics-band lab-optics-band--checker"
-          data-lgw-bg-samples="24,27,34;243,244,246"
-        >
+        <div className="lab-optics-band lab-optics-band--checker">
           <span>Checkerboard</span>
         </div>
-        <div
-          className="lab-optics-band lab-optics-band--stripes"
-          data-lgw-bg-samples="255,59,48;255,255,255;0,122,255;52,199,89;17,19,24"
-        >
+        <div className="lab-optics-band lab-optics-band--stripes">
           <span>Color bars</span>
         </div>
         <div className="lab-optics-band lab-optics-band--text">
@@ -311,7 +286,7 @@ export function OpticsGridBackdrop() {
 export function SplitPolarityBackdrop() {
   return (
     <div className="lab-split">
-      <div className="lab-split__half lab-split__half--light" data-lgw-surface-bg="true">
+      <div className="lab-split__half lab-split__half--light">
         <div className="lab-split__content">
           <span className="lab-split__tag">Light</span>
           <h2>On white</h2>
@@ -323,7 +298,7 @@ export function SplitPolarityBackdrop() {
           </div>
         </div>
       </div>
-      <div className="lab-split__half lab-split__half--dark" data-lgw-surface-bg="true">
+      <div className="lab-split__half lab-split__half--dark">
         <div className="lab-split__content">
           <span className="lab-split__tag">Dark</span>
           <h2>On black</h2>

@@ -1,10 +1,9 @@
-// Framework-neutral icons. A `GlassIconDescriptor` is plain data, so the same icon can be rendered by
-// React, a Web Component, Vue, Svelte or Angular, serialised into exported code, and rendered on the
-// server. Nothing here touches the DOM at import time: `createGlassIconElement` takes the document.
+// Framework-neutral icons. A `GlassIconDescriptor` is plain data, so the same icon can be rendered
+// anywhere, the server included, and written into exported code. Nothing here touches the DOM.
 //
 // Every SVG goes through one allow-list parser. The output is rebuilt from the parsed tree with every
 // attribute and text value escaped, so it holds only allow-listed elements and attributes whatever
-// the input was. The string renderer and the DOM builder share that tree, so they emit the same icon.
+// the input was.
 
 export type GlassIconDescriptor =
   /** Full `<svg>…</svg>` markup. Sanitised with `sanitizeSvgMarkup` before it's rendered. */
@@ -23,13 +22,10 @@ export type GlassIconDescriptor =
   /** An image URL (`https:` or a `data:image/…` URL) painted as an alpha mask in `currentColor`. */
   | { readonly kind: "mask"; readonly src: string };
 
-export type GlassIconState = { readonly active: boolean };
-export type GlassIconSlot = GlassIconDescriptor | ((state: GlassIconState) => GlassIconDescriptor | null);
-
 export interface GlassIconRenderOptions {
   /** Width and height in px. Inside a component, `--lgw-icon-size` sets the size instead. */
   readonly size?: number;
-  /** Prefix for every `id` in the icon, so two copies of one icon (tab bar and loupe ghost) never collide. */
+  /** Prefix for every `id` in the icon, so two copies of one icon (a tab and its active one) never collide. */
   readonly idScope?: string;
 }
 
@@ -446,12 +442,6 @@ export function isGlassIconDescriptor(value: unknown): value is GlassIconDescrip
   }
 }
 
-/** Resolves a slot (a descriptor, or a function of the control's state) to a descriptor or null. */
-export function resolveGlassIconSlot(slot: GlassIconSlot | null | undefined, state: GlassIconState): GlassIconDescriptor | null {
-  const value = typeof slot === "function" ? slot(state) : slot;
-  return isGlassIconDescriptor(value) ? value : null;
-}
-
 /**
  * Renders an icon as markup: an `<svg class="lgw-icon">` for `svg` and `path` icons, a masked
  * `<span class="lgw-icon lgw-icon--mask">` for `mask` icons, or "" when there's nothing safe to draw.
@@ -468,32 +458,4 @@ export function renderGlassIconToString(icon: GlassIconDescriptor, opts: GlassIc
   }
   const tree = icon.kind === "path" ? pathTree(icon, opts.size) : svgTree(icon, opts);
   return tree ? serialize(tree) : "";
-}
-
-/** The same icon as `renderGlassIconToString`, built as DOM nodes in `doc`. Returns null when there's nothing safe to draw. */
-export function createGlassIconElement(doc: Document, icon: GlassIconDescriptor, opts: GlassIconRenderOptions = {}): Element | null {
-  if (!isGlassIconDescriptor(icon)) return null;
-  if (icon.kind === "mask") {
-    if (!isSafeGlassIconMaskSrc(icon.src)) return null;
-    const span = doc.createElement("span");
-    span.setAttribute("class", "lgw-icon lgw-icon--mask");
-    span.setAttribute("aria-hidden", "true");
-    for (const [p, v] of maskStyle(icon.src, opts.size)) span.style.setProperty(p, v);
-    return span;
-  }
-  const tree = icon.kind === "path" ? pathTree(icon, opts.size) : svgTree(icon, opts);
-  if (!tree) return null;
-  const build = (node: SvgElementNode): Element => {
-    const el = doc.createElementNS(SVG_NS, node.tag);
-    for (const [name, value] of node.attrs) {
-      if (name === "xmlns" || name === "xmlns:xlink") continue;
-      if (name === "xlink:href") el.setAttributeNS(XLINK_NS, name, value);
-      else el.setAttribute(name, value);
-    }
-    for (const child of node.children) {
-      el.appendChild(typeof child === "string" ? doc.createTextNode(child) : build(child));
-    }
-    return el;
-  };
-  return build(tree);
 }

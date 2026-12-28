@@ -1,0 +1,84 @@
+/* The bench that the browser checks run on: every control over a page of the check's choosing. */
+
+.bench {
+  position: relative;
+  isolation: isolate;
+  min-height: 160svh;
+}
+
+.bench__page {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+}
+
+.bench__page--white { background: #fff; color: #0e1015; }
+.bench__page--black { background: #000; color: #f4f4f2; }
+.bench__page--plain { background: var(--bg); color: var(--fg); }
+
+.bench__text {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 150px 20px;
+  font-size: 17px;
+  line-height: 1.6;
+}
+
+.bench__top,
+.bench__middle,
+.bench__bottom {
+  position: fixed;
+  right: 0;
+  left: 0;
+  padding-inline: 12px;
+}
+
+.bench__top { top: 12px; }
+
+.bench__middle {
+  top: 50%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+.bench__bottom {
+  bottom: 16px;
+  display: flex;
+  gap: 10px;
+  max-width: 560px;
+  margin-inline: auto;
+}
+
+.bench__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.lgw-sheet__page {
+  display: grid;
+  gap: 14px;
+}
+
+.bench__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.bench__field {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid rgb(120 120 128 / 0.4);
+  border-radius: 12px;
+  background: rgb(120 120 128 / 0.12);
+  color: inherit;
+  font: inherit;
+  font-size: 1rem;
+}

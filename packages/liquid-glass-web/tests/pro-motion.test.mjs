@@ -7,12 +7,12 @@ import { fileURLToPath } from "node:url";
 import {
   VSyncPhaseTracker,
   isIosWebKit,
-  GLASS_TELEMETRY_COUNTER,
-} from "../dist/core/index.js";
+} from "../src/core/index.ts";
 import {
+  acquireProMotion120Hz,
   createProMotionController,
   getProMotionStatus,
-} from "../dist/index.js";
+} from "../src/engine/proMotion.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const srcDir = path.resolve(__dirname, "../src");
@@ -79,10 +79,10 @@ test("createProMotionController paces phase-locked MessageChannel midpoint frame
   try {
     assert.equal(ctrl.status().enabled, false);
     assert.equal(ctrl.status().boosting, false);
-    assert.equal(ctrl.wantsDesynchronized(), false);
+    assert.equal(ctrl.status().desynchronized, false);
 
     ctrl.setEnabled(true);
-    assert.equal(ctrl.wantsDesynchronized(), true);
+    assert.equal(ctrl.status().desynchronized, true);
 
     // Seed a steady 60 Hz rAF cadence and low work cost
     const now = performance.now();
@@ -132,11 +132,54 @@ test("createProMotionController paces phase-locked MessageChannel midpoint frame
     ctrl.dispose();
   }
   assert.equal(ctrl.status().enabled, false);
-  assert.equal(ctrl.wantsDesynchronized(), false);
+  assert.equal(ctrl.status().desynchronized, false);
 });
 
-test("Phase 4 ProMotion contracts: default off, iOS detection, desynchronized plumbing, and Reduced Motion guard", () => {
-  assert.equal(GLASS_TELEMETRY_COUNTER.tier2ProMotionMidpoint, "tier2.proMotionMidpoint");
+test("120 Hz stays off under Reduce Motion, and follows the setting while it is in use", () => {
+  let reduce = true;
+  const changed = new Set();
+  const listeners = new Set();
+  const before = ["window", "navigator"].map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
+  const define = (name, value) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+  define("navigator", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15", maxTouchPoints: 5 });
+  define("window", {
+    matchMedia: (query) => ({
+      get matches() {
+        return query === "(prefers-reduced-motion: reduce)" && reduce;
+      },
+      addEventListener: (_, listener) => changed.add(listener),
+      removeEventListener: (_, listener) => changed.delete(listener),
+    }),
+    addEventListener: (type) => listeners.add(type),
+    removeEventListener: (type) => listeners.delete(type),
+  });
+  const set = (next) => {
+    reduce = next;
+    for (const listener of changed) listener();
+  };
+  try {
+    const release = acquireProMotion120Hz();
+    assert.equal(getProMotionStatus().enabled, false, "off when the setting is on from the start");
+    assert.deepEqual([...listeners], [], "and it listens for no touches");
+    set(false);
+    assert.equal(getProMotionStatus().enabled, true, "on once the setting is turned off");
+    assert.ok(listeners.has("touchstart"));
+    set(true);
+    assert.equal(getProMotionStatus().enabled, false, "off again when it is turned on");
+    assert.deepEqual([...listeners], []);
+    set(false);
+    release();
+    assert.equal(getProMotionStatus().enabled, false, "off once nobody wants it");
+    assert.equal(changed.size, 0, "and it no longer watches the setting");
+  } finally {
+    for (const [name, descriptor] of before) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else delete globalThis[name];
+    }
+  }
+});
+
+test("Phase 4 ProMotion contracts: default off, iOS detection and desynchronized plumbing", () => {
   assert.equal(getProMotionStatus().enabled, false);
   assert.equal(
     isIosWebKit("Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1", 5),
@@ -144,17 +187,11 @@ test("Phase 4 ProMotion contracts: default off, iOS detection, desynchronized pl
   );
   assert.equal(isIosWebKit("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/158.0.0.0", 0), false);
 
-  const proSrc = readFileSync(path.join(srcDir, "engines/proMotion.ts"), "utf8");
-  const hostSrc = readFileSync(path.join(srcDir, "engines/renderHost.ts"), "utf8");
-  const workerSrc = readFileSync(path.join(srcDir, "engines/worker/renderWorker.ts"), "utf8");
-  const stageSrc = readFileSync(path.join(srcDir, "controllers/stageController.ts"), "utf8");
-  const containerSrc = readFileSync(path.join(srcDir, "controllers/containerController.ts"), "utf8");
+  const proSrc = readFileSync(path.join(srcDir, "engine/proMotion.ts"), "utf8");
+  const engineSrc = readFileSync(path.join(srcDir, "engine/glassEngine.ts"), "utf8");
 
   assert.match(proSrc, /new MessageChannel\(\)/, "proMotion must use MessageChannel for phase-locked midpoint landing");
   assert.match(proSrc, /addEventListener\("touchstart"/, "proMotion must pre-lift ProMotion on touchstart");
   assert.match(proSrc, /addEventListener\("pagehide"/, "proMotion must pause immediately on pagehide");
-  assert.match(hostSrc, /desynchronized:\s*true/, "LocalRenderHost must support desynchronized 2D contexts");
-  assert.match(workerSrc, /message\.desynchronized/, "renderWorker must forward desynchronized attach option");
-  assert.match(stageSrc, /if \(!proMotion120Hz \|\| prefersReduced \|\| tier !== "svg-content"\) return;/, "GlassStage must guard ProMotion behind opt-in and reducedMotion");
-  assert.match(containerSrc, /onProMotionMidpoint\(/, "GlassContainer must align fused unions on ProMotion midpoint ticks");
+  assert.match(engineSrc, /pulseProMotionActivity\(/, "GlassEngine must pace active frames with ProMotion when enabled");
 });

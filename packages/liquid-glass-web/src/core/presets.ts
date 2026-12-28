@@ -10,13 +10,7 @@ import {
 import { BK7, type GlassShapeProfile, type Srgba } from "./optics.ts";
 
 export type GlassVariant = "regular" | "clear" | "tinted";
-export type GlassEnginePreference =
-  | "auto"
-  | "html-in-canvas"
-  | "svg-backdrop"
-  | "svg-content"
-  | "gpu-scene"
-  | "frost";
+export type GlassEnginePreference = "auto" | "webgl2" | "frost";
 /** Use "solid" for an opaque indicator. */
 export type GlassActivePillStyle = "refracting-loupe" | "tint" | "solid";
 
@@ -51,7 +45,7 @@ export interface GlassOpticsOverride {
   readonly pressCompression?: boolean;
 }
 
-/** Material props shared by <GlassStage>, <GlassSurface> and the components. */
+/** What every component takes to change its glass. */
 export interface GlassMaterialProps {
   /** "regular" (balanced), "clear", or "tinted" (more frost, easier to read). */
   readonly variant?: GlassVariant;
@@ -61,7 +55,7 @@ export interface GlassMaterialProps {
   readonly refraction?: number;
   /** Dispersion strength (0..1, default 0.62). */
   readonly dispersion?: number;
-  /** Backdrop blur radius in px (0..16). */
+  /** Backdrop blur radius in px (0..40; regular defaults to 2.5, clear to 0.5, tinted to 9.5). */
   readonly frost?: number;
   /** Touch highlight, press compression and drag stretch. */
   readonly interactive?: boolean;
@@ -130,7 +124,7 @@ export const GLASS_VARIANTS: Readonly<Record<GlassVariant, ResolvedGlassConfig>>
     profile: "circle",
     bezel: 16,
     thickness: 22,
-    ior: BK7.nd,
+    ior: BK7,
     minJacobian: 0.22,
     strength: 1.0,
     dispersion: 0.0,
@@ -138,21 +132,21 @@ export const GLASS_VARIANTS: Readonly<Record<GlassVariant, ResolvedGlassConfig>>
     loupeThickness: 22,
     loupeStrength: 1.0,
     loupeDispersion: 0.62,
-    blur: 1.4,
+    blur: 2.5,
     saturate: 1.28,
     brightness: 1.02,
     contrast: 1.02,
     tintColor: { r: 14, g: 18, b: 28 },
-    tintAlpha: 0.18,
+    tintAlpha: 0.0,
     rimAlphaMin: 0.02,
-    lightAngleDeg: -125,
+    lightAngleDeg: -90,
     lightLift: 0.55,
     lightExponent: 2.2,
     backBounce: 0.55,
     highlightColor: { r: 255, g: 255, b: 255, a: 0.82 },
     shadeColor: { r: 10, g: 14, b: 24, a: 0.14 },
     edgeRingAlpha: 0.14,
-    edgeRingLight: true,
+    edgeRingLight: false,
     shadowAlpha: 0.13,
     foreground: "light",
     activePill: "refracting-loupe",
@@ -167,7 +161,7 @@ export const GLASS_VARIANTS: Readonly<Record<GlassVariant, ResolvedGlassConfig>>
     profile: "circle",
     bezel: 16,
     thickness: 22,
-    ior: BK7.nd,
+    ior: BK7,
     minJacobian: 0.22,
     strength: 1.0,
     dispersion: 0.0,
@@ -175,21 +169,21 @@ export const GLASS_VARIANTS: Readonly<Record<GlassVariant, ResolvedGlassConfig>>
     loupeThickness: 22,
     loupeStrength: 1.0,
     loupeDispersion: 0.62,
-    blur: 0.8,
+    blur: 0.5,
     saturate: 1.32,
     brightness: 1.04,
     contrast: 1.02,
     tintColor: { r: 14, g: 18, b: 28 },
-    tintAlpha: 0.06,
+    tintAlpha: 0.0,
     rimAlphaMin: 0.015,
-    lightAngleDeg: -120,
+    lightAngleDeg: -90,
     lightLift: 0.55,
     lightExponent: 2.2,
     backBounce: 0.58,
     highlightColor: { r: 255, g: 255, b: 255, a: 0.84 },
     shadeColor: { r: 10, g: 12, b: 24, a: 0.12 },
     edgeRingAlpha: 0.14,
-    edgeRingLight: true,
+    edgeRingLight: false,
     shadowAlpha: 0.12,
     foreground: "light",
     activePill: "refracting-loupe",
@@ -204,7 +198,7 @@ export const GLASS_VARIANTS: Readonly<Record<GlassVariant, ResolvedGlassConfig>>
     profile: "circle",
     bezel: 16,
     thickness: 22,
-    ior: BK7.nd,
+    ior: BK7,
     minJacobian: 0.22,
     strength: 1.0,
     dispersion: 0.0,
@@ -212,14 +206,14 @@ export const GLASS_VARIANTS: Readonly<Record<GlassVariant, ResolvedGlassConfig>>
     loupeThickness: 22,
     loupeStrength: 1.0,
     loupeDispersion: 0.46,
-    blur: 6.0,
+    blur: 9.5,
     saturate: 1.38,
     brightness: 1.02,
     contrast: 1.02,
-    tintColor: { r: 250, g: 251, b: 254 },
-    tintAlpha: 0.45,
+    tintColor: { r: 248, g: 250, b: 255 },
+    tintAlpha: 0.28,
     rimAlphaMin: 0.04,
-    lightAngleDeg: -95,
+    lightAngleDeg: -90,
     lightLift: 0.55,
     lightExponent: 2.2,
     backBounce: 0.48,
@@ -238,15 +232,10 @@ export const GLASS_VARIANTS: Readonly<Record<GlassVariant, ResolvedGlassConfig>>
   },
 };
 
-export const DEFAULT_GLASS_CONFIG: ResolvedGlassConfig = GLASS_VARIANTS.regular;
-
 /** Resolves material props and optics overrides into a full config. */
-export function resolveGlassConfig(
-  props?: GlassMaterialProps,
-  base?: ResolvedGlassConfig,
-): ResolvedGlassConfig {
-  const variant = props?.variant ?? base?.variant ?? "regular";
-  const seed = props?.variant && props.variant !== base?.variant ? GLASS_VARIANTS[variant] : (base ?? GLASS_VARIANTS[variant]);
+export function resolveGlassConfig(props?: GlassMaterialProps): ResolvedGlassConfig {
+  const variant = props?.variant ?? "regular";
+  const seed = GLASS_VARIANTS[variant];
   const opt = props?.optics;
 
   // Any CSS color works here; its alpha scales the body opacity.
@@ -264,6 +253,11 @@ export function resolveGlassConfig(
   const bezel = opt?.bezel !== undefined ? clamp(opt.bezel, 6, 28, seed.bezel) : seed.bezel;
   const thickness =
     opt?.thickness !== undefined ? clamp(opt.thickness, 8, 40, seed.thickness) : seed.thickness;
+
+  // The loupe is of the same glass unless it was given its own.
+  const loupeBezel = opt?.bezel !== undefined ? bezel : seed.loupeBezel;
+  const loupeThickness = opt?.thickness !== undefined ? thickness : seed.loupeThickness;
+  const loupeStrength = props?.refraction !== undefined ? refraction : seed.loupeStrength;
 
   const activePill = opt?.activePill ?? seed.activePill;
 
@@ -283,17 +277,17 @@ export function resolveGlassConfig(
         ? clamp(opt.barDispersion, 0, 1, seed.dispersion)
         : seed.dispersion,
 
-    loupeBezel: opt?.loupeBezel !== undefined ? clamp(opt.loupeBezel, 6, 28, bezel) : bezel,
+    loupeBezel: opt?.loupeBezel !== undefined ? clamp(opt.loupeBezel, 6, 28, loupeBezel) : loupeBezel,
     loupeThickness:
-      opt?.loupeThickness !== undefined ? clamp(opt.loupeThickness, 8, 40, thickness) : thickness,
+      opt?.loupeThickness !== undefined ? clamp(opt.loupeThickness, 8, 40, loupeThickness) : loupeThickness,
     loupeStrength:
-      opt?.loupeStrength !== undefined ? clamp(opt.loupeStrength, 0, 1.3, refraction) : refraction,
+      opt?.loupeStrength !== undefined ? clamp(opt.loupeStrength, 0, 1.3, loupeStrength) : loupeStrength,
     loupeDispersion:
       props?.dispersion !== undefined
         ? clamp(props.dispersion, 0, 1, seed.loupeDispersion)
         : seed.loupeDispersion,
 
-    blur: props?.frost !== undefined ? clamp(props.frost, 0, 16, seed.blur) : seed.blur,
+    blur: props?.frost !== undefined ? clamp(props.frost, 0, 40, seed.blur) : seed.blur,
     saturate:
       opt?.saturate !== undefined ? clamp(opt.saturate, 0.5, 2.0, seed.saturate) : seed.saturate,
     brightness:
@@ -350,6 +344,6 @@ export function resolveGlassConfig(
     pressCompression: opt?.pressCompression ?? (interactive ? seed.pressCompression : false),
     adaptiveContrast: props?.adaptiveContrast ?? seed.adaptiveContrast,
     engine: props?.engine ?? seed.engine,
-    motion: resolveGlassMotion(props?.motion, base?.motion ?? seed.motion),
+    motion: resolveGlassMotion(props?.motion),
   };
 }

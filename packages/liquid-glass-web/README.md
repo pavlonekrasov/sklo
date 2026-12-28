@@ -8,34 +8,27 @@ Apple's **Liquid Glass** for the web: React components that refract and light wh
 npm install @pavlonekrasov/liquid-glass-web
 ```
 
-Spring animations use [Motion](https://motion.dev), a peer dependency. npm 7+, pnpm 8+ and bun
-install it for you; with Yarn, run `yarn add motion` as well.
+It needs React 18 or later and nothing else.
 
 ## Usage
 
 ```tsx
-import {
-  GlassStage,
-  GlassContainer,
-  GlassSurface,
-  GlassTabBar,
-  GlassOrb,
-  GlassSwitch,
-  GlassSlider,
-  GlassButton,
-  GlassScrollEdge,
-} from "@pavlonekrasov/liquid-glass-web";
+import { GlassButton } from "@pavlonekrasov/liquid-glass-web";
 import "@pavlonekrasov/liquid-glass-web/styles.css";
+
+<GlassButton onClick={save}>Save</GlassButton>
 ```
+
+Put a control anywhere on the page and it bends what is behind it. There is no provider and no wrapper. The package has `GlassButton`, `GlassMenu`, `GlassContextMenu`, `GlassToolbar`, `GlassPopover`, `GlassAlert`, `GlassActionSheet`, `GlassSheet`, `GlassSidebar`, `GlassSearchField`, `GlassTabBar`, `GlassPageControl`, `GlassScrollEdge`, `GlassSegmentedControl`, `GlassSelect`, `GlassStepper`, `GlassSwitch` and `GlassSlider`.
 
 The underlying math, with no React or DOM, is available at `@pavlonekrasov/liquid-glass-web/core`.
 
 ## Icons
 
-Use the icon library you already have. Every icon slot (tab bar, orb, button, slider, switch)
-takes an icon component, and an icon that renders an `<svg>` is sized to its slot: 17px in a tab,
-20px in the orb, 15, 17 or 19px in a small, medium or large button, 17px beside the slider, 12px in
-the switch. It needs no size prop, and it draws in `currentColor`, so it follows the glass's
+Use the icon library you already have. Every icon slot (tab bar, segmented control,
+button, menu, slider, switch) takes an icon component, and an icon that renders an `<svg>` is sized
+to its slot: 17px in a tab, 15px in a segmented control, 20px in a round button, 15, 17 or 19px in a
+small, medium or large button, 17px in a menu row or beside the slider, 12px in the switch. It needs no size prop, and it draws in `currentColor`, so it follows the glass's
 adaptive text colour.
 
 ```tsx
@@ -46,7 +39,7 @@ import { House, Search } from "lucide-react";
   onChange={setTab}
   items={[{ id: "home", label: "Home", icon: <House /> }]}
 />
-<GlassOrb aria-label="Search" icon={<Search />} />
+<GlassButton iconOnly aria-label="Search" leadingIcon={<Search />} />
 ```
 
 | Library | Import | Icon |
@@ -67,12 +60,12 @@ code that can't pass a React element.
 
 ## Tab indicators and scroll edges
 
-Use `activePill="solid"` for an opaque tab indicator. Target
-`.lgw-tabbar__thumb--solid` in custom CSS.
+Use `activePill="solid"` for an opaque tab indicator, or `activePill="tint"` for one in the
+bar's `tintColor`.
 
 `GlassScrollEdge` takes its default tint from `--bg`. Pass `tintColor` to set the
 color on an individual instance.
 
-Try it live at [liquidglass.pavlonekrasov.com](https://liquidglass.pavlonekrasov.com) and tune every parameter in the [Material Lab](https://liquidglass.pavlonekrasov.com/lab).
+Try it live at [liquidglass.pavlonekrasov.com](https://liquidglass.pavlonekrasov.com), tune glass in the [Material Lab](https://liquidglass.pavlonekrasov.com/lab), or install the Agent Skill with `npx skills add pavlonekrasov/liquid-glass-web` (machine-readable docs at [`/llms.txt`](https://liquidglass.pavlonekrasov.com/llms.txt)).
 
-See the [repository README](https://github.com/pavlonekrasov/liquid-glass-web) for full documentation and the Agent Skill.
+See the [repository README](https://github.com/pavlonekrasov/liquid-glass-web) for development details.

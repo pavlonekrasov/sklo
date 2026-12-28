@@ -56,7 +56,7 @@ test("anti-flash regressions: gold plasma crest and 2-of-10 card gaps never flas
   assert.ok(goldCrest.worstContrast >= 4.8);
 
   // 2-of-10 white gap samples between dark cards must never glitch polarity to dark-on-white
-  const gapPolarity = [
+  const gap = [
     [11, 16, 38],
     [26, 11, 46],
     [26, 11, 46],
@@ -68,18 +68,13 @@ test("anti-flash regressions: gold plasma crest and 2-of-10 card gaps never flas
     [244, 245, 247],
     [244, 245, 247],
   ];
-  const cardGap = solveAdaptiveLegibility(
-    [
-      [11, 16, 38],
-      [244, 245, 247],
-    ],
-    {
-      baseTintAlpha: 0.3,
-      polaritySamples: gapPolarity,
-      previousPolarity: "light",
-    },
-  );
+  const cardGap = solveAdaptiveLegibility(gap, { baseTintAlpha: 0.3, previousPolarity: "light" });
   assert.equal(cardGap.polarity, "light");
+});
+
+test("a polarity commits at once when the scene itself changed, as a theme switch does", () => {
+  const { state } = stabilizePolarity({ committed: null, candidate: null, candidateSince: null }, "light", 0);
+  assert.equal(stabilizePolarity(state, "dark", 5, 0).committed, "dark");
 });
 
 test("temporal polarity dwell prevents rapid chatter across scroll boundaries", () => {
@@ -103,4 +98,15 @@ test("temporal polarity dwell prevents rapid chatter across scroll boundaries", 
   const step3 = stabilizePolarity(state, "dark", 100 + DEFAULT_POLARITY_DWELL_MS);
   assert.equal(step3.committed, "dark");
   assert.equal(step3.state.committed, "dark");
+});
+
+test("glass with fills and faint text on it asks for more contrast, and gets it", () => {
+  for (const grey of [40, 100, 140, 200]) {
+    const samples = [[grey, grey, grey]];
+    const usual = solveAdaptiveLegibility(samples);
+    const more = solveAdaptiveLegibility(samples, { contrast: 6.5 });
+    assert.ok(usual.worstContrast >= 5 && more.worstContrast >= 6.5, `${grey}: ${usual.worstContrast} ${more.worstContrast}`);
+    assert.equal(more.polarity, usual.polarity, "it is the same text, on more of a scrim");
+    assert.ok(more.scrimAlpha >= usual.scrimAlpha);
+  }
 });
