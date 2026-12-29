@@ -123,7 +123,10 @@ test("a build made while the site is served is what it serves next, instead of e
   const server = spawn(process.execPath, [script, "--port", String(port), "--dir", app.dir], { stdio: "ignore" });
   const gone = new Promise((resolve) => server.once("exit", resolve));
   const served = () =>
-    fetch(`http://127.0.0.1:${port}/`, { headers: { connection: "close" } }).then(
+    fetch(`http://127.0.0.1:${port}/`, {
+      headers: { connection: "close" },
+      signal: AbortSignal.timeout(1500),
+    }).then(
       (res) => res.text(),
       () => null,
     );

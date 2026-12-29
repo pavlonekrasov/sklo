@@ -18,8 +18,8 @@
 //   BASE_URL=http://127.0.0.1:3010 pnpm verify:icons
 //   BASE_URL=http://127.0.0.1:3010 node scripts/verify-icon-slots.mjs
 
-import { chromium, firefox, webkit } from "playwright";
-import { baseUrl, collectErrors, createReport, diffPng, glassReady, webkitPath } from "./lib/browsers.mjs";
+import { firefox, webkit } from "playwright";
+import { baseUrl, collectErrors, createReport, diffPng, FIREFOX_PREFS, glassReady, launchChrome, webkitPath } from "./lib/browsers.mjs";
 import { renderGlassIconToString, sanitizeSvgMarkup } from "../packages/sklo/src/core/icon.ts";
 import { svgXssPayloads } from "../packages/sklo/tests/fixtures/svg-xss.mjs";
 
@@ -309,13 +309,19 @@ async function run(engine, launch) {
   }
 }
 
-await run("chrome", () => chromium.launch({ channel: process.env.CHANNEL || "chrome", headless: true }));
+await run("chrome", () => launchChrome());
 if (webkitPath) await run("webkit", () => webkit.launch({ executablePath: webkitPath }));
 else console.log("Skipping WebKit (set WEBKIT_PATH to run).");
-await run("firefox", () => firefox.launch({ channel: process.env.FIREFOX_CHANNEL ?? "moz-firefox" }));
+await run("firefox", () =>
+  firefox.launch({
+    channel: (process.env.FIREFOX_CHANNEL ?? "moz-firefox") || undefined,
+    headless: true,
+    firefoxUserPrefs: FIREFOX_PREFS,
+  }),
+);
 
 // W12: WebKit's mask icon against inline, with Chrome's as the noise floor.
-const chromeBrowser = await chromium.launch({ channel: process.env.CHANNEL || "chrome", headless: true });
+const chromeBrowser = await launchChrome();
 const chromeMask = await maskSharpness(chromeBrowser);
 await chromeBrowser.close();
 check("chrome", "W12 reference: 20 px mask icon vs inline at 3x", chromeMask.maxDelta < 255, JSON.stringify(chromeMask));

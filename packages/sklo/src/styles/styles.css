@@ -215,6 +215,14 @@
   gap: 6px;
 }
 
+/* A click is on the control, and not on something in it. WebKit's Shift+Tab starts from what was clicked, and
+   from in there the first stop on the way back is the control itself, every time. */
+.sklo-tab > *,
+.sklo-segment > *,
+.sklo-pages > * {
+  pointer-events: none;
+}
+
 .sklo-tab.is-active,
 .sklo-segment.is-active {
   font-weight: 600;

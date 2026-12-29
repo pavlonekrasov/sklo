@@ -4,6 +4,8 @@
 //  Tabs (/lab): taps faster than the pill, a flick, right-to-left pages, Reduce Motion switched on
 //       during a drag. The bar ends on the right tab, the tab under the mouse is the one that lights
 //       up, and the engine goes idle.
+//  Tab key (/lab): from a tab or a segment that was clicked it goes on to the next control, and with Shift
+//       to the one before. The arrow keys still go from one to the other.
 //  Menu: the button's label shows once, a row can be clicked while the menu opens, nothing in it once it closes, a click outside
 //       keeps the focus it gave, five toggles end where the last one says.
 //  Closing: once a menu has folded into its button, no frame paints its panel again, however it was closed.
@@ -179,6 +181,50 @@ async function tabs(engine, browser) {
   const rest = await idles(page);
   check(engine, "Tabs: Reduce Motion switched on during a drag, then the engine idles", rest !== null, took(rest));
   check(engine, "Tabs: no page errors", errors.length === 0, errors[0]);
+  await close();
+}
+
+async function tabKey(engine, browser) {
+  const { page, errors, close } = await open(browser, "/lab?paused=1");
+  await glassReady(page, timeout);
+  for (const dir of ["ltr", "rtl"]) {
+    await page.evaluate((to) => (document.documentElement.dir = to), dir);
+    await settle(page, 400);
+    for (const [name, selector] of [["Tabs", ".sklo-tabbar"], ["Segments", ".sklo-segmented"]]) {
+      const bar = page.locator(selector).first();
+      const items = bar.getByRole(name === "Tabs" ? "tab" : "radio");
+      const count = await items.count();
+      const focus = () =>
+        bar.evaluate((el) => {
+          const at = document.activeElement;
+          if (el.contains(at)) return `on ${[...el.querySelectorAll("button")].indexOf(at)}`;
+          if (at === document.body) return "nowhere";
+          return el.compareDocumentPosition(at) & Node.DOCUMENT_POSITION_PRECEDING ? "before" : "after";
+        });
+      const wrong = [];
+      for (let i = 0; i < count; i++) {
+        // The second click is on what is selected by then.
+        for (const [key, side] of [["Shift+Tab", "before"], ["Shift+Tab", "before"], ["Tab", "after"]]) {
+          // In the middle is its icon or its label, and not the button itself.
+          await page.mouse.click(...middle(await items.nth(i).boundingBox()));
+          await page.keyboard.press(key);
+          if ((await focus()) !== side) wrong.push(`${key} from ${i}: ${await focus()}`);
+        }
+      }
+      check(engine, `${name}: after a click, Tab leaves them forwards and Shift+Tab backwards (${dir})`, count > 1 && wrong.length === 0, wrong.join(", "));
+
+      const ahead = dir === "rtl" ? "ArrowLeft" : "ArrowRight";
+      const back = dir === "rtl" ? "ArrowRight" : "ArrowLeft";
+      await page.mouse.click(...middle(await items.nth(0).boundingBox()));
+      const seen = [];
+      for (const key of [ahead, back, back, "Home", "Shift+Tab"]) {
+        await page.keyboard.press(key);
+        seen.push(await focus());
+      }
+      check(engine, `${name}: after a click, the arrow keys go along them, and Shift+Tab leaves (${dir})`, seen.join() === `on 1,on 0,on ${count - 1},on 0,before`, seen.join(", "));
+    }
+  }
+  check(engine, "Tab key: no page errors", errors.length === 0, errors[0]);
   await close();
 }
 
@@ -1089,6 +1135,8 @@ for (const name of names) {
   const run = (control) =>
     control(name, browser).catch((error) => check(name, `${control.name}: runs to the end`, false, error.message.split("\n")[0]));
   await Promise.all([tabs, edges, menu, menuUnderMouse, menuMark, menuLabel, closing, closingOverCanvas, leaving, sections, menuIcons, plates, slider, toggle].map(run));
+  // Not beside them: Firefox has enough to do with those pages.
+  await run(tabKey);
   await browser.close();
 }
 finish();

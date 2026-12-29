@@ -39,6 +39,23 @@ function leaveOneStop(toolbar: HTMLElement, stop?: HTMLElement): void {
   for (const item of toolbar.querySelectorAll<HTMLElement>(ITEMS)) item.tabIndex = item === at ? 0 : -1;
 }
 
+/**
+ * WebKit's Shift+Tab starts from what was clicked. If that lies in the item with the focus, the first stop on the way
+ * back is the item itself, every time. So it is none while the browser looks for one.
+ */
+function leaveBackwards(toolbar: HTMLElement, item: HTMLElement, key: Event): void {
+  // On the window, after everyone who may go somewhere else with this key, or counts the stops.
+  const skip = (event: Event) => {
+    if (event !== key || event.defaultPrevented) return;
+    item.tabIndex = -1;
+    const back = () => leaveOneStop(toolbar, itemsOf(toolbar).includes(item) ? item : undefined);
+    // At once: the next Tab may come back here. The timer is for when there is nothing to go to.
+    const timer = setTimeout(back);
+    item.addEventListener("blur", () => (clearTimeout(timer), back()), { once: true });
+  };
+  window.addEventListener("keydown", skip, { once: true });
+}
+
 /** A row of groups of glass buttons and single ones, with gaps between them. The arrow keys move along it. */
 function GlassToolbarRoot(props: GlassToolbarProps) {
   const [material, { className, children, onKeyDown, onFocus, ref, ...rest }] = useMaterialProps(props);
@@ -55,6 +72,7 @@ function GlassToolbarRoot(props: GlassToolbarProps) {
     const from = event.target as HTMLElement;
     // A menu that was opened from here is somewhere else in the page.
     if (event.defaultPrevented || !currentTarget.contains(from) || from.matches(TAKES_ARROWS)) return;
+    if (key === "Tab" && event.shiftKey) return leaveBackwards(currentTarget, from, event.nativeEvent);
     const items = itemsOf(currentTarget);
     const at = items.indexOf(from);
     const ahead = getComputedStyle(currentTarget).direction === "rtl" ? "ArrowLeft" : "ArrowRight";

@@ -406,6 +406,23 @@ async function pages(engine, browser) {
       return { width: row.width, inside: mark.left >= row.left && mark.right <= row.right, dots: document.querySelectorAll("#many .sklo-pages__dot").length };
     });
     check(engine, `Pages: of thirty it shows eleven, with the current one among them (${dir})`, many.width === 176 && many.inside && many.dots === 30, JSON.stringify(many));
+
+    const wrong = [];
+    for (const [id, x, right] of [
+      ["pages", dot(1), "field pages many"],
+      ["pages", (dot(2) + dot(3)) / 2, "field pages many"],
+      ["many", null, "pages many"],
+    ]) {
+      if (x === null) await page.locator("#many .sklo-pages__mark").click({ force: true });
+      else await page.mouse.click(x, y);
+      const way = [];
+      for (const key of ["Shift+Tab", "Tab", "Tab"].slice(0, right.split(" ").length)) {
+        await page.keyboard.press(key);
+        way.push(await focused(page));
+      }
+      if (way.join(" ") !== right) wrong.push(`${id}: ${way.join(" ")}`);
+    }
+    check(engine, `Pages: after a click on a dot, Shift+Tab goes to what is before them, and Tab back and on (${dir})`, wrong.length === 0, wrong.join("; "));
     check(engine, `Pages: no errors, and nothing draws at rest (${dir})`, errors.length === 0 && (await idle(page)), errors.slice(0, 2).join("; "));
     await close();
   }

@@ -55,8 +55,12 @@ function keepServing() {
     worker.once("listening", () => {
       const where = `http://${hostname}:${port} (${path.relative(process.cwd(), dir) || "."}, Vercel edge Cache-Control)`;
       console.log(serving ? `> Now serving the new build` : `> Ready on ${where}`);
-      serving?.process.kill();
+      const old = serving;
       serving = worker;
+      if (old) {
+        old.disconnect();
+        setTimeout(() => old.isDead() || old.kill(), 1000).unref();
+      }
     });
     worker.once("exit", (code) => {
       if (worker !== serving && serving) return;

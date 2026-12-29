@@ -8,6 +8,7 @@ export const baseUrl = (process.env.BASE_URL ?? "http://127.0.0.1:3000").replace
 
 const CHROME_CHANNEL = process.env.CHANNEL || "chrome";
 const GPU_ARGS = ["--use-gl=angle", "--enable-webgl", "--ignore-gpu-blocklist"];
+export const FIREFOX_PREFS = { "webgl.force-enabled": true };
 
 /** WebKit outside Playwright's own browser folder: `WEBKIT_PATH`, or this repo's Windows machine. */
 export const webkitPath = [
@@ -28,7 +29,12 @@ export const engines = {
   "chrome-srgb": () => launchChrome(["--force-color-profile=srgb"]),
   "chrome-p3": () => launchChrome(["--force-color-profile=display-p3-d65"]),
   webkit: () => webkit.launch(webkitPath ? { executablePath: webkitPath } : {}),
-  firefox: () => firefox.launch({ channel: process.env.FIREFOX_CHANNEL || undefined, headless: true }),
+  firefox: () =>
+    firefox.launch({
+      channel: process.env.FIREFOX_CHANNEL || undefined,
+      headless: true,
+      firefoxUserPrefs: FIREFOX_PREFS,
+    }),
 };
 
 /** Logs each check and, on `finish`, writes `results.json` and exits non-zero if any failed. */

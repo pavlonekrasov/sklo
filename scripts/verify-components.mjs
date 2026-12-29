@@ -46,6 +46,29 @@ async function toolbar(engine, browser) {
     check(engine, `Toolbar: the arrow keys go along it, past what is off, and round (${dir})`, seen.join() === right.join(), seen.join(" "));
     const stops = await page.locator("#toolbar").evaluate((bar) => [...bar.querySelectorAll("button")].filter((b) => b.tabIndex === 0).length);
     check(engine, `Toolbar: Tab stops at it once (${dir})`, stops === 1, `${stops}`);
+
+    // There is nothing before it on this page, and none of its buttons is somebody else's.
+    await page.evaluate(() => {
+      const [ahead, theirs] = [document.createElement("input"), document.createElement("button")];
+      ahead.id = "ahead";
+      theirs.id = theirs.textContent = "theirs";
+      document.body.prepend(ahead);
+      document.querySelector("#toolbar").append(theirs);
+    });
+    const wrong = [];
+    for (const [name, clicks] of [["Bold", 1], ["Copy", 1], ["more", 2], ["View", 1], ["done", 1], ["theirs", 1]]) {
+      const item = page.locator(`#toolbar :is(#${name}, [aria-label="${name}"]), #toolbar button:text-is("${name}")`).first();
+      // In the middle is its icon or its text. A second click closes the menu again.
+      for (let i = 0; i < clicks; i++) await item.click();
+      if (clicks > 1) await gone(page, ".sklo-menu__content");
+      const way = [];
+      for (const key of ["Shift+Tab", "Tab", "Tab"]) {
+        await page.keyboard.press(key);
+        way.push(await focused(page));
+      }
+      if (way.join() !== `ahead,${name},popover`) wrong.push(`${name}: ${way.join(" ")}`);
+    }
+    check(engine, `Toolbar: after a click, Shift+Tab goes to what is before it, and Tab back and on (${dir})`, wrong.length === 0, wrong.join("; "));
     check(engine, `Toolbar: no errors (${dir})`, errors.length === 0, errors.slice(0, 2).join("; "));
     await close();
   }
