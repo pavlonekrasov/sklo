@@ -8,7 +8,21 @@ export const baseUrl = (process.env.BASE_URL ?? "http://127.0.0.1:3000").replace
 
 const CHROME_CHANNEL = process.env.CHANNEL || "chrome";
 const GPU_ARGS = ["--use-gl=angle", "--enable-webgl", "--ignore-gpu-blocklist"];
-export const FIREFOX_PREFS = { "webgl.force-enabled": true };
+export const FIREFOX_PREFS = {
+  "webgl.force-enabled": true,
+  "webgl.enable-webgl2": true,
+  "layers.acceleration.disabled": false,
+};
+
+export const launchFirefox = (channel = process.env.FIREFOX_CHANNEL || undefined) => {
+  const headed = process.env.FIREFOX_HEADED === "1";
+  return firefox.launch({
+    channel: channel || undefined,
+    headless: !headed,
+    firefoxUserPrefs: FIREFOX_PREFS,
+    ...(headed ? { env: { ...process.env, LIBGL_ALWAYS_SOFTWARE: "1" } } : {}),
+  });
+};
 
 /** WebKit outside Playwright's own browser folder: `WEBKIT_PATH`, or this repo's Windows machine. */
 export const webkitPath = [
@@ -29,12 +43,7 @@ export const engines = {
   "chrome-srgb": () => launchChrome(["--force-color-profile=srgb"]),
   "chrome-p3": () => launchChrome(["--force-color-profile=display-p3-d65"]),
   webkit: () => webkit.launch(webkitPath ? { executablePath: webkitPath } : {}),
-  firefox: () =>
-    firefox.launch({
-      channel: process.env.FIREFOX_CHANNEL || undefined,
-      headless: true,
-      firefoxUserPrefs: FIREFOX_PREFS,
-    }),
+  firefox: () => launchFirefox(),
 };
 
 /** Logs each check and, on `finish`, writes `results.json` and exits non-zero if any failed. */
@@ -69,8 +78,19 @@ export function collectErrors(page) {
 
 /** Waits until the page's first control is WebGL glass with every shader compiled; until then it is CSS frost. */
 export async function glassReady(page, timeout = 15_000) {
-  await page.waitForFunction(() => document.querySelector(".sklo-tabbar, .sklo-button")?.dataset.glassMode === "gl", null, { timeout });
-  await page.waitForFunction(() => window.__skloEngine?.stats().compiling === false, null, { timeout });
+  try {
+    await page.waitForFunction(() => document.querySelector(".sklo-tabbar, .sklo-button")?.dataset.glassMode === "gl", null, { timeout });
+    await page.waitForFunction(() => window.__skloEngine?.stats().compiling === false, null, { timeout });
+  } catch (error) {
+    const diag = await page
+      .evaluate(() => ({
+        mode: document.querySelector(".sklo-tabbar, .sklo-button")?.dataset.glassMode ?? null,
+        engine: window.__skloEngine?.stats() ?? null,
+        webgl2: Boolean(document.createElement("canvas").getContext("webgl2")),
+      }))
+      .catch(() => null);
+    throw new Error(`${error.message} (diag: ${JSON.stringify(diag)})`);
+  }
 }
 
 /**

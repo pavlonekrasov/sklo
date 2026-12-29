@@ -60,6 +60,12 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium webkit firefox
       # verify-icon-slots runs WebKit only when it's told where it is.
       - run: echo "WEBKIT_PATH=$(node -p 'require("playwright").webkit.executablePath()')" >> "$GITHUB_ENV"
+      # Headless Linux Firefox disables WebGL2 without a display server; run Firefox headed on Xvfb.
+      - name: Start Xvfb for Firefox WebGL2
+        run: |
+          Xvfb :99 -screen 0 1440x960x24 -ac +extension GLX +render -noreset > xvfb.log 2>&1 &
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
+          echo "FIREFOX_HEADED=1" >> "$GITHUB_ENV"
       - run: pnpm build
       # Every library's icon at its slot size, no server needed.
       - run: pnpm verify:icon-fit

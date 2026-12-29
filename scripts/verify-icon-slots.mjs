@@ -18,8 +18,8 @@
 //   BASE_URL=http://127.0.0.1:3010 pnpm verify:icons
 //   BASE_URL=http://127.0.0.1:3010 node scripts/verify-icon-slots.mjs
 
-import { firefox, webkit } from "playwright";
-import { baseUrl, collectErrors, createReport, diffPng, FIREFOX_PREFS, glassReady, launchChrome, webkitPath } from "./lib/browsers.mjs";
+import { webkit } from "playwright";
+import { baseUrl, collectErrors, createReport, diffPng, glassReady, launchChrome, launchFirefox, webkitPath } from "./lib/browsers.mjs";
 import { renderGlassIconToString, sanitizeSvgMarkup } from "../packages/sklo/src/core/icon.ts";
 import { svgXssPayloads } from "../packages/sklo/tests/fixtures/svg-xss.mjs";
 
@@ -312,13 +312,7 @@ async function run(engine, launch) {
 await run("chrome", () => launchChrome());
 if (webkitPath) await run("webkit", () => webkit.launch({ executablePath: webkitPath }));
 else console.log("Skipping WebKit (set WEBKIT_PATH to run).");
-await run("firefox", () =>
-  firefox.launch({
-    channel: (process.env.FIREFOX_CHANNEL ?? "moz-firefox") || undefined,
-    headless: true,
-    firefoxUserPrefs: FIREFOX_PREFS,
-  }),
-);
+await run("firefox", () => launchFirefox(process.env.FIREFOX_CHANNEL ?? "moz-firefox"));
 
 // W12: WebKit's mask icon against inline, with Chrome's as the noise floor.
 const chromeBrowser = await launchChrome();
