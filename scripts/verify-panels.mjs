@@ -17,20 +17,20 @@ const { check, finish } = createReport("verify-panels");
 const open = (browser, query, options) => openBench(browser, "/lab/panels", "#sheet", query, options);
 
 const HAND = { viewport: { width: 390, height: 780 }, hasTouch: true };
-const SHEET = ".lgw-sheet";
+const SHEET = ".sklo-sheet";
 const box = (page, selector = SHEET) =>
   page.evaluate((q) => {
     const at = document.querySelector(q)?.getBoundingClientRect();
     return at ? { left: at.left, top: at.top, right: at.right, bottom: at.bottom, width: at.width, height: at.height } : null;
   }, selector);
-const tops = () => document.querySelector(".lgw-sheet")?.getBoundingClientRect().top ?? innerHeight;
+const tops = () => document.querySelector(".sklo-sheet")?.getBoundingClientRect().top ?? innerHeight;
 const press = (page, selector) => page.locator(selector).evaluate((element) => element.click());
 const near = (a, b, by = 1) => Math.abs(a - b) <= by;
 
 /** Until a panel that was opened with the clock stopped has its glass, with which it sets out. */
 async function made(page) {
   for (let i = 0; i < 100; i++) {
-    if (await page.evaluate(() => !!document.querySelector(".lgw-sheet")?.dataset.glassMode)) return;
+    if (await page.evaluate(() => !!document.querySelector(".sklo-sheet")?.dataset.glassMode)) return;
     await page.waitForTimeout(20);
     await page.evaluate(() => window.step(1));
   }
@@ -74,7 +74,7 @@ async function sheet(engine, browser) {
   const { page, errors, close } = await open(browser, "", HAND);
   const rose = await up(page, "sheet");
   const state = await page.evaluate(() => {
-    const panel = document.querySelector(".lgw-sheet");
+    const panel = document.querySelector(".sklo-sheet");
     return {
       role: panel.getAttribute("role"),
       name: document.getElementById(panel.getAttribute("aria-labelledby"))?.textContent,
@@ -88,7 +88,7 @@ async function sheet(engine, browser) {
   check(engine, "Sheet: comes up in one movement", leap(rose) < 75 && rose.at(-1) === rose.at(-10), rose.slice(0, 24).map(Math.round).join(" "));
 
   // With its handle.
-  const handle = page.locator(".lgw-sheet__handle");
+  const handle = page.locator(".sklo-sheet__handle");
   const expanded = () => handle.getAttribute("aria-expanded");
   const before = await expanded();
   await handle.evaluate((element) => element.click());
@@ -135,6 +135,7 @@ async function sheet(engine, browser) {
   check(engine, "Sheet: it tells that it has gone, once", (await log(page)).filter((word) => word === "sheet closed").length === 1);
 
   await up(page, "sheet");
+  await page.evaluate(() => window.release());
   const tapped = await tapBeside(page, SHEET, [195, 200]);
   check(engine, "Sheet: a tap beside it closes it, and presses nothing on the page", tapped === "gone 0 1", tapped);
   await up(page, "sheet");
@@ -161,7 +162,7 @@ async function turned(engine, browser) {
   await press(page, "#sheet");
   for (const frames of [5, 4, 7, 3, 6, 2]) {
     seen.push(...(await film(page, frames, tops)));
-    const isOpen = await page.evaluate(() => !!document.querySelector(".lgw-sheet") && !document.querySelector(".lgw-overlay--modal").inert);
+    const isOpen = await page.evaluate(() => !!document.querySelector(".sklo-sheet") && !document.querySelector(".sklo-overlay--modal").inert);
     if (isOpen) await page.keyboard.press("Escape");
     else await press(page, "#sheet");
   }
@@ -191,7 +192,7 @@ async function turned(engine, browser) {
 async function scrolling(engine, browser) {
   const { page, errors, close } = await open(browser, "", HAND);
   await up(page, "sheet");
-  const scrolled = () => page.evaluate(() => document.querySelector(".lgw-sheet__content").scrollTop);
+  const scrolled = () => page.evaluate(() => document.querySelector(".sklo-sheet__content").scrollTop);
   if (engine.startsWith("chrome")) {
     const finger = await page.context().newCDPSession(page);
     await pull(page, 100, 700, -300, { frames: 12, finger, still: 150 });
@@ -205,23 +206,23 @@ async function scrolling(engine, browser) {
     await pull(page, 100, 300, 100, { frames: 8, finger, still: 150 });
     await page.waitForTimeout(500);
     check(engine, "Sheet: back down, the text goes first", (await scrolled()) < far && near((await box(page)).top, 10), `${await scrolled()} ${(await box(page)).top}`);
-    await page.evaluate(() => (document.querySelector(".lgw-sheet__content").scrollTop = 0));
+    await page.evaluate(() => (document.querySelector(".sklo-sheet__content").scrollTop = 0));
     await page.waitForTimeout(200);
     await pull(page, 100, 300, 330, { frames: 12, finger, still: 150 });
     await page.waitForTimeout(900);
     check(engine, "Sheet: from the top of the text the finger pulls the sheet", near((await box(page)).height, 390), `${(await box(page)).height}`);
     // A slider goes where the finger goes, and the sheet stays.
     const before = await box(page);
-    const slider = await box(page, ".lgw-sheet [role=slider]");
+    const slider = await box(page, ".sklo-sheet [role=slider]");
     await pull(page, slider.left + 10, (slider.top + slider.bottom) / 2, -120, { frames: 6, finger, still: 150 });
     await page.waitForTimeout(500);
     check(engine, "Sheet: a finger on a slider leaves the sheet where it is", near((await box(page)).top, before.top), `${before.top} ${(await box(page)).top}`);
   } else {
     await page.evaluate(() => window.release());
-    await page.locator(".lgw-sheet__handle").evaluate((element) => element.click());
+    await page.locator(".sklo-sheet__handle").evaluate((element) => element.click());
     await page.waitForTimeout(900 * slow);
     // WebKit has no wheel on a page for phones.
-    await page.locator(".lgw-sheet__content").evaluate((content) => (content.scrollTop = 200));
+    await page.locator(".sklo-sheet__content").evaluate((content) => (content.scrollTop = 200));
     check(engine, "Sheet: its text scrolls at full height", (await scrolled()) === 200);
   }
   check(engine, "Sheet: scrolling: no errors", errors.length === 0, errors.slice(0, 2).join("; "));
@@ -244,17 +245,17 @@ async function kept(engine, browser) {
   check(engine, "Kept sheet: the alert over it has the focus", await inside(), await focused(page));
   await page.keyboard.press("Escape");
   check(engine, "Kept sheet: Escape closes the alert and not the sheet", (await gone(page, "[role=alertdialog]")) && (await page.locator(SHEET).count()) === 1);
-  check(engine, "Kept sheet: and the focus is back on it", await page.evaluate(() => document.querySelector(".lgw-sheet").contains(document.activeElement)), await focused(page));
+  check(engine, "Kept sheet: and the focus is back on it", await page.evaluate(() => document.querySelector(".sklo-sheet").contains(document.activeElement)), await focused(page));
   await page.keyboard.press("Escape");
   await page.waitForSelector("[role=alertdialog]");
   await page.waitForTimeout(400 * slow);
-  await page.locator("[role=alertdialog] .lgw-button--destructive").click();
+  await page.locator("[role=alertdialog] .sklo-button--destructive").click();
   check(engine, "Kept sheet: thrown away, both are gone", (await gone(page, SHEET)) && (await gone(page, "[role=alertdialog]")));
   check(engine, "Kept sheet: no errors", errors.length === 0, errors.slice(0, 2).join("; "));
   await close();
 }
 
-const ASK = ".lgw-action-sheet";
+const ASK = ".sklo-action-sheet";
 
 /** The choices an action has: they come out of its button, and the page around stays in use. */
 async function ask(engine, browser) {
@@ -291,7 +292,7 @@ async function ask(engine, browser) {
   await page.locator("#ask").click();
   await page.waitForSelector(`${ASK}[data-glass-mode="gl"]`);
   check(engine, "Action sheet: five presses and an Escape on its way later there is one", (await page.locator(ASK).count()) === 1 && (await page.locator("#ask").getAttribute("aria-expanded")) === "true");
-  await page.locator(`${ASK} .lgw-button--destructive`).click();
+  await page.locator(`${ASK} .sklo-button--destructive`).click();
   check(engine, "Action sheet: a choice is made and closes it", (await gone(page, ASK)) && (await log(page)).filter((word) => word === "delete").length === 1);
   await page.locator("#ask").click();
   await page.waitForSelector(`${ASK}[data-glass-mode="gl"]`);
@@ -344,14 +345,14 @@ async function wide(engine, browser) {
   const stops = [];
   for (let i = 0; i < 24; i++) {
     await page.keyboard.press("Tab");
-    stops.push(await page.evaluate(() => document.querySelector(".lgw-sheet").contains(document.activeElement) && document.activeElement.checkVisibility?.() !== false));
+    stops.push(await page.evaluate(() => document.querySelector(".sklo-sheet").contains(document.activeElement) && document.activeElement.checkVisibility?.() !== false));
   }
   check(engine, "Wide sheet: Tab stays on it", stops.every(Boolean), stops.map(Number).join(""));
   // Text can be selected, and that is no pull. Tab may have scrolled away from it.
-  await page.locator(".lgw-sheet__page p").first().evaluate((p) => {
+  await page.locator(".sklo-sheet__page p").first().evaluate((p) => {
     for (let around = p.parentElement; around; around = around.parentElement) around.scrollTop = 0;
   });
-  const text = await box(page, ".lgw-sheet__page p");
+  const text = await box(page, ".sklo-sheet__page p");
   await page.mouse.move(text.left + 10, text.top + 10);
   await page.mouse.down();
   await page.mouse.move(text.left + 200, text.top + 60, { steps: 6 });
@@ -388,26 +389,26 @@ async function reads(engine, browser) {
     await page.locator("#ask").click();
     await page.waitForSelector(`${ASK}[data-glass-mode="gl"]`);
     await rest(page, ASK);
-    await look("ask title", `${ASK} .lgw-alert__title`);
-    await look("ask message", `${ASK} .lgw-alert__message`);
-    await look("destructive", `${ASK} .lgw-button--destructive`);
-    await look("cancel", `${ASK} .lgw-alert__cancel`);
+    await look("ask title", `${ASK} .sklo-alert__title`);
+    await look("ask message", `${ASK} .sklo-alert__message`);
+    await look("destructive", `${ASK} .sklo-button--destructive`);
+    await look("cancel", `${ASK} .sklo-alert__cancel`);
     await page.keyboard.press("Escape");
     await gone(page, ASK);
     await press(page, "#sheet");
     await rest(page, SHEET);
     const every = async (at) => {
-      await look(`${at} title`, ".lgw-sheet__title");
-      await look(`${at} text`, ".lgw-sheet .bench__row span");
+      await look(`${at} title`, ".sklo-sheet__title");
+      await look(`${at} text`, ".sklo-sheet .bench__row span");
       await look(`${at} button`, "#font");
-      await look(`${at} solid`, ".lgw-sheet__action .lgw-button");
+      await look(`${at} solid`, ".sklo-sheet__action .sklo-button");
     };
     await every("half");
-    await press(page, ".lgw-sheet__handle");
+    await press(page, ".sklo-sheet__handle");
     await rest(page, SHEET);
     await every("full");
-    await look("full paragraph", ".lgw-sheet__page p");
-    const own = await page.evaluate(() => document.querySelector(".lgw-sheet").dataset.fg);
+    await look("full paragraph", ".sklo-sheet__page p");
+    const own = await page.evaluate(() => document.querySelector(".sklo-sheet").dataset.fg);
     await page.locator("#font").click();
     await page.waitForSelector('[role=menu][data-glass-mode="gl"]');
   await rest(page, "[role=menu]");
@@ -441,10 +442,10 @@ async function narrow(engine, browser) {
       await rest(page, SHEET);
       const state = await page.evaluate(() => {
         const wide = document.documentElement.clientWidth;
-        const panel = document.querySelector(".lgw-sheet");
+        const panel = document.querySelector(".sklo-sheet");
         const shown = [panel, ...panel.querySelectorAll("button, h2, input, [role=slider], p")].map((el) => [el.className || el.tagName, el.getBoundingClientRect()]).filter(([, r]) => r.width > 0);
         const title = panel.querySelector("h2");
-        const [close, action] = [panel.querySelector(".lgw-sheet__top .lgw-button"), panel.querySelector(".lgw-sheet__action")].map((el) => el.getBoundingClientRect());
+        const [close, action] = [panel.querySelector(".sklo-sheet__top .sklo-button"), panel.querySelector(".sklo-sheet__action")].map((el) => el.getBoundingClientRect());
         const at = title.getBoundingClientRect();
         const [first, last] = getComputedStyle(panel).direction === "rtl" ? [action, close] : [close, action];
         return {
@@ -472,17 +473,17 @@ async function settings(engine, browser) {
     await page.locator("#ask").click();
     await rest(page, ASK);
     done.push((await box(page, ASK)).top > 0);
-    for (const part of [".lgw-alert__title", ".lgw-button--destructive", ".lgw-alert__cancel"]) found.push((await contrastOf(page, page.locator(`${ASK} ${part}`))).ratio);
+    for (const part of [".sklo-alert__title", ".sklo-button--destructive", ".sklo-alert__cancel"]) found.push((await contrastOf(page, page.locator(`${ASK} ${part}`))).ratio);
     await page.keyboard.press("Escape");
     done.push(await gone(page, ASK));
     await press(page, "#sheet");
     await rest(page, SHEET);
     done.push(near((await box(page)).height, 390));
-    found.push((await contrastOf(page, page.locator(".lgw-sheet__title"))).ratio, (await contrastOf(page, page.locator("#font"))).ratio);
-    await press(page, ".lgw-sheet__handle");
+    found.push((await contrastOf(page, page.locator(".sklo-sheet__title"))).ratio, (await contrastOf(page, page.locator("#font"))).ratio);
+    await press(page, ".sklo-sheet__handle");
     await rest(page, SHEET);
     done.push(near((await box(page)).top, 10));
-    found.push((await contrastOf(page, page.locator(".lgw-sheet__page p"))).ratio);
+    found.push((await contrastOf(page, page.locator(".sklo-sheet__page p"))).ratio);
     await page.keyboard.press("Escape");
     done.push(await gone(page, SHEET));
     check(engine, `${name}: sheet and action sheet open, close and can be read`, done.every(Boolean) && found.every((ratio) => ratio >= 4.5), JSON.stringify({ done, found }));
@@ -495,7 +496,7 @@ async function settings(engine, browser) {
   await press(page, "#sheet");
   await page.waitForSelector(SHEET);
   const look = () => {
-    const panel = document.querySelector(".lgw-sheet");
+    const panel = document.querySelector(".sklo-sheet");
     return panel ? { top: panel.getBoundingClientRect().top, opacity: Number(getComputedStyle(panel).opacity) } : null;
   };
   const come = (await film(page, 40, look)).filter(Boolean);
@@ -508,7 +509,7 @@ async function settings(engine, browser) {
 
 async function leaks(engine, browser) {
   const { page, errors, close } = await open(browser, "", HAND);
-  const counted = () => page.evaluate(() => ({ nodes: document.querySelectorAll("*").length, layers: window.__lgwEngine.stats().layers }));
+  const counted = () => page.evaluate(() => ({ nodes: document.querySelectorAll("*").length, layers: window.__skloEngine.stats().layers }));
   await idle(page);
   const before = await counted();
   await page.evaluate(async () => {
@@ -519,7 +520,7 @@ async function leaks(engine, browser) {
       click(["#sheet", "#ask", "#short"][i % 3]);
       await later();
       await window.step(i % 7);
-      if (i % 4 === 1) click(".lgw-sheet__handle");
+      if (i % 4 === 1) click(".sklo-sheet__handle");
       await window.step(i % 3);
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
       await later();

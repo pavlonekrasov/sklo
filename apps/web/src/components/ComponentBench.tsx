@@ -11,7 +11,7 @@ import {
   GlassSwitch,
   GlassTabBar,
   GlassToolbar,
-} from "@pavlonekrasov/liquid-glass-web";
+} from "sklo";
 import { BENCH_TEXT, BenchPage, useBench } from "./BenchPage";
 import { CopyIcon, HeartIcon, HomeIcon, LayersIcon } from "./Icons";
 
@@ -69,10 +69,10 @@ export function ComponentBench() {
           <GlassPopover.Trigger id="popover">Options</GlassPopover.Trigger>
           <GlassPopover.Content id="popover-panel" aria-label="Options">
             <h2 className="bench__title">{text("Reading", "Reading and everything else that has to do with it")}</h2>
-            <div className="bench__row">
+            <label className="bench__row">
               <span>Offline</span>
-              <GlassSwitch checked={wifi} onCheckedChange={setWifi} aria-label="Offline" />
-            </div>
+              <GlassSwitch checked={wifi} onCheckedChange={setWifi} />
+            </label>
             <GlassSlider value={level} onValueChange={setLevel} aria-label="Text size" style={{ width: "100%" }} />
             <input className="bench__field" aria-label="Name" defaultValue="Draft" />
             <div className="bench__row">
@@ -113,7 +113,7 @@ export function ComponentBench() {
           collapsible
           align="end"
           placeholder="Search the bench"
-          style={{ "--lgw-search-height": "60px" } as React.CSSProperties}
+          style={{ "--sklo-search-height": "60px" } as React.CSSProperties}
         />
       </div>
 

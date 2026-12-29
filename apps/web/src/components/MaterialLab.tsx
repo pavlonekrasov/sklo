@@ -18,7 +18,7 @@ import {
   type GlassMotionPreset,
   type GlassTabItem,
   type GlassVariant,
-} from "@pavlonekrasov/liquid-glass-web";
+} from "sklo";
 import { CopyCodeDrawer } from "./CopyCodeDrawer";
 import {
   ArrowLeftIcon,

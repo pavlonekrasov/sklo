@@ -5,7 +5,7 @@ import {
   formatCssColor,
   type GlassMotionPreset,
   type GlassVariant,
-} from "@pavlonekrasov/liquid-glass-web";
+} from "sklo";
 
 type Range = [number, number, number, number];
 

@@ -31,7 +31,7 @@ export async function openBench(browser, path, first, query = "", { glass = "gl"
     const element = document.querySelector(selector);
     return !!element && (element.dataset.glassMode ?? "") === mode;
   }, [first, glass]);
-  if (glass === "gl") await page.waitForFunction(() => window.__lgwEngine.stats().compiling === false);
+  if (glass === "gl") await page.waitForFunction(() => window.__skloEngine.stats().compiling === false);
   await page.waitForTimeout(150 * slow);
   return { page, errors, close: () => context.close() };
 }
@@ -41,7 +41,7 @@ export const log = (page) => page.evaluate(() => document.querySelector("#log").
 export const focused = (page) =>
   page.evaluate(() => {
     const at = document.activeElement;
-    return at?.id || at?.getAttribute("aria-label") || at?.textContent || at?.tagName;
+    return at?.id || at?.getAttribute("aria-label") || at?.labels?.[0]?.textContent || at?.textContent || at?.tagName;
   });
 export const gone = (page, selector) =>
   page.waitForSelector(selector, { state: "detached", timeout: 5000 * slow }).then(() => true, () => false);
@@ -69,7 +69,7 @@ export async function rest(page, selector) {
 /** Whether the engine stops drawing. */
 export async function idle(page) {
   for (let i = 0; i < 50 * slow; i++) {
-    if ((await page.evaluate(() => window.__lgwEngine?.stats().fps ?? 0)) === 0) return true;
+    if ((await page.evaluate(() => window.__skloEngine?.stats().fps ?? 0)) === 0) return true;
     await page.waitForTimeout(100);
   }
   return false;

@@ -63,8 +63,8 @@ export const PANEL_DOCS: readonly ComponentDocSpec[] = [
     example: `"use client";
 
 import { useState } from "react";
-import { GlassPopover, GlassSlider } from "@pavlonekrasov/liquid-glass-web";
-import "@pavlonekrasov/liquid-glass-web/styles.css";
+import { GlassPopover, GlassSlider } from "sklo";
+import "sklo/styles.css";
 
 export function ReadingOptions() {
   const [size, setSize] = useState(0.4);
@@ -127,8 +127,8 @@ export function ReadingOptions() {
     example: `"use client";
 
 import { useState } from "react";
-import { GlassAlert, GlassButton } from "@pavlonekrasov/liquid-glass-web";
-import "@pavlonekrasov/liquid-glass-web/styles.css";
+import { GlassAlert, GlassButton } from "sklo";
+import "sklo/styles.css";
 
 export function DeleteAlbum() {
   const [open, setOpen] = useState(false);
@@ -203,8 +203,8 @@ export function DeleteAlbum() {
     ],
     example: `"use client";
 
-import { GlassActionSheet } from "@pavlonekrasov/liquid-glass-web";
-import "@pavlonekrasov/liquid-glass-web/styles.css";
+import { GlassActionSheet } from "sklo";
+import "sklo/styles.css";
 
 export function CloseDraft() {
   return (
@@ -292,8 +292,8 @@ export function CloseDraft() {
     example: `"use client";
 
 import { useState } from "react";
-import { GlassButton, GlassSheet } from "@pavlonekrasov/liquid-glass-web";
-import "@pavlonekrasov/liquid-glass-web/styles.css";
+import { GlassButton, GlassSheet } from "sklo";
+import "sklo/styles.css";
 
 export function Filters() {
   const [open, setOpen] = useState(false);
@@ -382,13 +382,13 @@ export function Filters() {
       "A new page takes longer than a frame, so onNavigate is called when the panel has folded away and not in the click.",
       "It closes with a swipe to the side it is on, a press beside it, or Escape. Arrow keys go through the pages.",
       "It covers the page, so it is for windows with no room beside it. In a wide one, show the same list next to the content, as this site does.",
-      "The page behind it dims in the color of .lgw-sidebar__veil.",
+      "The page behind it dims in the color of .sklo-sidebar__veil.",
     ],
     example: `"use client";
 
-import { GlassSidebar } from "@pavlonekrasov/liquid-glass-web";
+import { GlassSidebar } from "sklo";
 import { useRouter } from "next/navigation";
-import "@pavlonekrasov/liquid-glass-web/styles.css";
+import "sklo/styles.css";
 
 export function Pages() {
   const router = useRouter();

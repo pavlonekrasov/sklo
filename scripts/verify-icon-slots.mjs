@@ -20,8 +20,8 @@
 
 import { chromium, firefox, webkit } from "playwright";
 import { baseUrl, collectErrors, createReport, diffPng, glassReady, webkitPath } from "./lib/browsers.mjs";
-import { renderGlassIconToString, sanitizeSvgMarkup } from "../packages/liquid-glass-web/src/core/icon.ts";
-import { svgXssPayloads } from "../packages/liquid-glass-web/tests/fixtures/svg-xss.mjs";
+import { renderGlassIconToString, sanitizeSvgMarkup } from "../packages/sklo/src/core/icon.ts";
+import { svgXssPayloads } from "../packages/sklo/tests/fixtures/svg-xss.mjs";
 
 const { check, finish } = createReport("verify-icon-slots");
 // Playwright's 30 s default fits a desktop GPU. A CI runner has none, so Chrome draws WebGL in
@@ -38,7 +38,7 @@ const timeout = Number(process.env.VERIFY_TIMEOUT_MS ?? 30_000);
 async function openLab(page, query) {
   const t0 = Date.now();
   await page.goto(`${baseUrl}/lab?${query}`, { waitUntil: "load" });
-  await page.waitForSelector(".lgw-tabbar .lgw-tab__icon svg.lgw-icon:visible");
+  await page.waitForSelector(".sklo-tabbar .sklo-tab__icon svg.sklo-icon:visible");
   await glassReady(page, timeout);
   await page.evaluate(() => Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 5000))]));
   console.log(`  lab ready in ${Date.now() - t0} ms (${query})`);
@@ -158,7 +158,7 @@ async function verifyLab(engine, browser) {
   await waitFrames(page, 6);
 
   const refs = await page.evaluate(() => {
-    const icons = [...document.querySelectorAll("svg.lgw-icon")];
+    const icons = [...document.querySelectorAll("svg.sklo-icon")];
     const ids = icons.flatMap((svg) => [...svg.querySelectorAll("[id]")].map((el) => el.id));
     const dupes = ids.filter((id, i) => ids.indexOf(id) !== i);
     const broken = [];
@@ -171,14 +171,14 @@ async function verifyLab(engine, browser) {
           for (const m of refs) {
             const id = m[1];
             const target = document.getElementById(id);
-            if (!target || target.closest("svg.lgw-icon") !== svg) broken.push(`${attr.name}=${attr.value}`);
+            if (!target || target.closest("svg.sklo-icon") !== svg) broken.push(`${attr.name}=${attr.value}`);
           }
         }
       }
     }
     return {
       // A tab has both of its icons, and shows one.
-      bar: [...document.querySelectorAll(".lgw-tabbar .lgw-tab__icon svg.lgw-icon")].filter((svg) => svg.clientWidth > 0).length,
+      bar: [...document.querySelectorAll(".sklo-tabbar .sklo-tab__icon svg.sklo-icon")].filter((svg) => svg.clientWidth > 0).length,
       ids: ids.length,
       dupes,
       broken,
@@ -188,8 +188,8 @@ async function verifyLab(engine, browser) {
 
   // Pixels: the gradient paints in the last tab of the bar, and in the droplet that is parked over the
   // first two, each compared against hidden icons.
-  const lastTab = page.locator(".lgw-tabbar .lgw-tab").last();
-  const barBox = await page.locator(".lgw-tabbar").first().boundingBox();
+  const lastTab = page.locator(".sklo-tabbar .sklo-tab").last();
+  const barBox = await page.locator(".sklo-tabbar").first().boundingBox();
   const setHidden = (sel, hidden) =>
     page.evaluate(
       ([s, h]) => document.querySelectorAll(s).forEach((el) => (el.style.visibility = h ? "hidden" : "")),
@@ -205,7 +205,7 @@ async function verifyLab(engine, browser) {
       }
     : null;
   const dropletSat = dropletClip ? await saturatedPixels(page, await page.screenshot({ clip: dropletClip })) : 0;
-  await setHidden(".lgw-tabbar .lgw-tab__icon", true);
+  await setHidden(".sklo-tabbar .sklo-tab__icon", true);
   await page.waitForTimeout(200);
   await waitFrames(page, 6);
   const barHiddenSat = await saturatedPixels(page, await lastTab.screenshot());
@@ -217,19 +217,19 @@ async function verifyLab(engine, browser) {
     dropletSat - dropletHiddenSat > 60,
     `saturated px ${dropletSat} vs ${dropletHiddenSat} hidden`,
   );
-  await setHidden(".lgw-tabbar .lgw-tab__icon", false);
+  await setHidden(".sklo-tabbar .sklo-tab__icon", false);
 
   // Slider max icon: a named 44 px button that sets the slider to its max.
   const sliderIcon = await page.evaluate(() => {
-    const btn = document.querySelector("button.lgw-slider__icon--max");
-    const slider = document.querySelector(".lgw-slider-control [role=slider]");
+    const btn = document.querySelector("button.sklo-slider__icon--max");
+    const slider = document.querySelector(".sklo-slider-control [role=slider]");
     if (!btn || !slider) return null;
     const r = btn.getBoundingClientRect();
     btn.click();
     return { w: r.width, h: r.height, label: btn.getAttribute("aria-label") };
   });
   await waitFrames(page, 3);
-  const valueNow = await page.evaluate(() => document.querySelector(".lgw-slider-control [role=slider]")?.getAttribute("aria-valuenow"));
+  const valueNow = await page.evaluate(() => document.querySelector(".sklo-slider-control [role=slider]")?.getAttribute("aria-valuenow"));
   check(
     engine,
     "Slider max icon is a named 44 px button that sets the max",
@@ -239,7 +239,7 @@ async function verifyLab(engine, browser) {
 
   // The engine hides the control's own CSS drawing; an icon passed to the switch lies on top and must stay.
   const glyph = await page.evaluate(() => {
-    const el = document.querySelector('.lgw-switch[data-glass-mode="gl"][aria-checked="true"] .lgw-switch__glyph--on');
+    const el = document.querySelector('.sklo-switch[data-glass-mode="gl"][aria-checked="true"] .sklo-switch__glyph--on');
     const style = el && getComputedStyle(el);
     return style && { visibility: style.visibility, opacity: style.opacity };
   });
@@ -250,12 +250,12 @@ async function verifyLab(engine, browser) {
   await page.waitForTimeout(700);
   const swap = await page.evaluate(async () => {
     const colours = (root) =>
-      [...document.querySelectorAll(`${root} .lgw-tab__icon svg.lgw-icon`)].filter((svg) => svg.clientWidth > 0).map((svg) => svg.querySelector("stop")?.getAttribute("stop-color"));
-    const tabs = document.querySelectorAll(".lgw-tabbar .lgw-tab");
-    const before = colours(".lgw-tabbar");
+      [...document.querySelectorAll(`${root} .sklo-tab__icon svg.sklo-icon`)].filter((svg) => svg.clientWidth > 0).map((svg) => svg.querySelector("stop")?.getAttribute("stop-color"));
+    const tabs = document.querySelectorAll(".sklo-tabbar .sklo-tab");
+    const before = colours(".sklo-tabbar");
     tabs[2].click();
     await new Promise((r) => requestAnimationFrame(() => r()));
-    return { before, bar: colours(".lgw-tabbar") };
+    return { before, bar: colours(".sklo-tabbar") };
   });
   const expected = ["#ff0000", "#ff0000", "#00ff00", "#ff0000"];
   check(engine, "Swap: active glyph moves to the tapped tab on the next frame", JSON.stringify(swap.bar) === JSON.stringify(expected), JSON.stringify(swap));
@@ -264,7 +264,7 @@ async function verifyLab(engine, browser) {
   // two windows in a row are empty (900 ms with 0 draws).
   await page.waitForTimeout(1200);
   const idle = await page.evaluate(async () => {
-    const canvas = document.querySelector(".lgw-tabbar .lgw-gl-canvas");
+    const canvas = document.querySelector(".sklo-tabbar .sklo-gl-canvas");
     const orig = CanvasRenderingContext2D.prototype.drawImage;
     let calls = 0;
     CanvasRenderingContext2D.prototype.drawImage = function (...args) {
@@ -290,7 +290,7 @@ async function verifyLab(engine, browser) {
       settleMs,
       windows,
       hasCanvas: Boolean(canvas),
-      engine: window.__lgwEngine?.stats() ?? null,
+      engine: window.__skloEngine?.stats() ?? null,
     };
   });
   check(engine, "Swap: engine settles and stays idle (2 × 450 ms with 0 redraws, within 12 windows)", idle.settled, JSON.stringify(idle));

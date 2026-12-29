@@ -58,7 +58,7 @@ async function select(engine, browser) {
       named: document.getElementById(list.getAttribute("aria-labelledby"))?.id,
       options: options.map((o) => `${o.textContent}:${o.getAttribute("aria-selected")}`).join(),
       focus: document.activeElement.textContent,
-      checks: list.querySelectorAll(".lgw-select__check svg").length,
+      checks: list.querySelectorAll(".sklo-select__check svg").length,
       wide: list.getBoundingClientRect().width >= button.getBoundingClientRect().width - 0.5,
     };
   });
@@ -248,7 +248,7 @@ async function first(engine, browser) {
     if (!before) {
       // The compiler starts a moment after the page has loaded.
       await page.waitForTimeout(1500 * slow);
-      await page.waitForFunction(() => window.__lgwEngine?.stats().compiling === false && window.__lgwEngine.stats().page.readings > 0);
+      await page.waitForFunction(() => window.__skloEngine?.stats().compiling === false && window.__skloEngine.stats().page.readings > 0);
     }
     const { x, y, height } = await page.locator("#card").boundingBox();
     const seen = await looks(page, MENU, async () => {
@@ -347,7 +347,7 @@ async function stepper(engine, browser) {
   // On a sheet it is a fill on the glass that is there.
   await page.locator("#sheet").click();
   await settled(page, "[role=dialog]");
-  const flat = await page.evaluate(() => ["#on-sheet", "#paper", "#sheet-pages"].map((q) => !document.querySelector(q).matches(".lgw-glass-surface")).join());
+  const flat = await page.evaluate(() => ["#on-sheet", "#paper", "#sheet-pages"].map((q) => !document.querySelector(q).matches(".sklo-glass-surface")).join());
   await page.locator("#on-sheet button").nth(1).click();
   await page.locator("#paper").click();
   await settled(page, LIST);
@@ -364,11 +364,11 @@ async function pages(engine, browser) {
   for (const dir of ["ltr", "rtl"]) {
     const { page, errors, close } = await open(browser, `dir=${dir}`);
     const now = () => page.locator("#pages").getAttribute("aria-valuenow").then(Number);
-    const box = await page.locator("#pages .lgw-pages__row").boundingBox();
+    const box = await page.locator("#pages .sklo-pages__row").boundingBox();
     const dot = (i) => (dir === "rtl" ? box.x + box.width - 8 - 16 * i : box.x + 8 + 16 * i);
     const y = box.y + box.height / 2;
     const mark = () => page.evaluate(() => {
-      const [at, row] = [".lgw-pages__mark", ".lgw-pages__row"].map((q) => document.querySelector(`#pages ${q}`).getBoundingClientRect());
+      const [at, row] = [".sklo-pages__mark", ".sklo-pages__row"].map((q) => document.querySelector(`#pages ${q}`).getBoundingClientRect());
       return at.left + at.width / 2 - row.left;
     });
     await page.mouse.click(dot(4), y);
@@ -395,15 +395,15 @@ async function pages(engine, browser) {
     const said = (await log(page)).length;
     await touch(page, "pointerdown", dot(0), y);
     for (const i of [0.8, 1.6, 2.4, 3.2, 4, 6, 9]) await touch(page, "pointermove", dot(i), y);
-    const glass = await page.locator("#pages .lgw-gl-canvas").evaluate((canvas) => getComputedStyle(canvas.parentElement).getPropertyValue("cursor") && canvas.parentElement.hasAttribute("data-active"));
+    const glass = await page.locator("#pages .sklo-gl-canvas").evaluate((canvas) => getComputedStyle(canvas.parentElement).getPropertyValue("cursor") && canvas.parentElement.hasAttribute("data-active"));
     await touch(page, "pointerup", dot(9), y);
     const scrubbed = (await log(page)).slice(said).join();
     check(engine, `Pages: a finger along them opens every page once (${dir})`, scrubbed === "page 1 scrub,page 2 scrub,page 3 scrub,page 4 scrub" && glass, scrubbed);
 
     const many = await page.evaluate(() => {
-      const row = document.querySelector("#many .lgw-pages__row").getBoundingClientRect();
-      const mark = document.querySelector("#many .lgw-pages__mark").getBoundingClientRect();
-      return { width: row.width, inside: mark.left >= row.left && mark.right <= row.right, dots: document.querySelectorAll("#many .lgw-pages__dot").length };
+      const row = document.querySelector("#many .sklo-pages__row").getBoundingClientRect();
+      const mark = document.querySelector("#many .sklo-pages__mark").getBoundingClientRect();
+      return { width: row.width, inside: mark.left >= row.left && mark.right <= row.right, dots: document.querySelectorAll("#many .sklo-pages__dot").length };
     });
     check(engine, `Pages: of thirty it shows eleven, with the current one among them (${dir})`, many.width === 176 && many.inside && many.dots === 30, JSON.stringify(many));
     check(engine, `Pages: no errors, and nothing draws at rest (${dir})`, errors.length === 0 && (await idle(page)), errors.slice(0, 2).join("; "));
@@ -413,8 +413,8 @@ async function pages(engine, browser) {
   const { page, close } = await open(browser);
   await page.evaluate(() => window.hold());
   const read = () => {
-    const { left, right } = document.querySelector("#many .lgw-pages__mark").getBoundingClientRect();
-    const row = document.querySelector("#many .lgw-pages__track").getBoundingClientRect();
+    const { left, right } = document.querySelector("#many .sklo-pages__mark").getBoundingClientRect();
+    const row = document.querySelector("#many .sklo-pages__track").getBoundingClientRect();
     return { left, right, row: row.left };
   };
   await page.locator("#many").focus();
@@ -436,9 +436,9 @@ async function tabs(engine, browser) {
     const { page, errors, close } = await open(browser, query, { viewport: { width: 390, height: 780 } });
     const read = () => {
       const box = (q) => document.querySelector(`.choices__bar ${q}`)?.getBoundingClientRect();
-      const [group, bar, above, tab] = [box(".lgw-tabbar-group"), box(".lgw-tabbar"), box(".lgw-tabbar-group__accessory"), box("[aria-selected=true]")];
+      const [group, bar, above, tab] = [box(".sklo-tabbar-group"), box(".sklo-tabbar"), box(".sklo-tabbar-group__accessory"), box("[aria-selected=true]")];
       return {
-        folded: document.querySelector(".lgw-tabbar-group").hasAttribute("data-minimized"),
+        folded: document.querySelector(".sklo-tabbar-group").hasAttribute("data-minimized"),
         group: group.width,
         left: bar.left,
         right: bar.right,
@@ -464,18 +464,18 @@ async function tabs(engine, browser) {
     check(engine, `Tab bar: what is left is the current tab, at its edge (${what})`, last.width < 0.4 * first.width && edge < 0.1 && (beside === true || (Math.abs(beside - 8) < 0.2 && Math.abs(last.above.top - last.top) < 0.6)), JSON.stringify({ edge, beside, last }));
     await page.evaluate(() => window.release());
 
-    await rest(page, ".choices__bar .lgw-tabbar");
+    await rest(page, ".choices__bar .sklo-tabbar");
     const said = (await log(page)).length;
     await page.locator(".choices__bar [aria-selected=true]").click({ force: true });
     await page.waitForTimeout(900 * slow);
     const back = await page.evaluate(read);
-    check(engine, `Tab bar: a tap unfolds it and goes nowhere, and it is as it was (${what})`, !back.folded && (await log(page)).length === said && Math.abs(back.width - first.width) < 0.1 && (!back.above || Math.abs(back.above.top - first.above.top) < 0.1) && (await page.evaluate(() => document.querySelector(".choices__bar .lgw-tabbar").getAttribute("style") ?? "")) === "", JSON.stringify(back));
+    check(engine, `Tab bar: a tap unfolds it and goes nowhere, and it is as it was (${what})`, !back.folded && (await log(page)).length === said && Math.abs(back.width - first.width) < 0.1 && (!back.above || Math.abs(back.above.top - first.above.top) < 0.1) && (await page.evaluate(() => document.querySelector(".choices__bar .sklo-tabbar").getAttribute("style") ?? "")) === "", JSON.stringify(back));
     await page.locator(".choices__bar [role=tab]").first().click();
     check(engine, `Tab bar: its tabs work as ever (${what})`, (await log(page)).at(-1) === "tab home", (await log(page)).join());
 
     await page.evaluate(() => scrollTo(0, 700));
-    await page.waitForFunction(() => document.querySelector(".lgw-tabbar-group").hasAttribute("data-minimized"));
-    await rest(page, ".choices__bar .lgw-tabbar");
+    await page.waitForFunction(() => document.querySelector(".sklo-tabbar-group").hasAttribute("data-minimized"));
+    await rest(page, ".choices__bar .sklo-tabbar");
     if (last.above) {
       await page.locator(".choices__bar [aria-label=Play]").click();
       check(engine, `Tab bar: what is beside it can be used, and leaves it folded (${what})`, (await log(page)).at(-1) === "play" && (await page.evaluate(read)).folded);
@@ -485,7 +485,7 @@ async function tabs(engine, browser) {
     // What is beside it comes first.
     if (last.above) await page.keyboard.press("Tab");
     await page.keyboard.press("Tab");
-    const kept = await page.waitForFunction(() => !document.querySelector(".lgw-tabbar-group").hasAttribute("data-minimized"), undefined, { timeout: 3000 * slow }).then(() => true, () => false);
+    const kept = await page.waitForFunction(() => !document.querySelector(".sklo-tabbar-group").hasAttribute("data-minimized"), undefined, { timeout: 3000 * slow }).then(() => true, () => false);
     check(engine, `Tab bar: whoever comes to it with the keyboard gets all of it (${what})`, kept);
     check(engine, `Tab bar: no errors, and nothing draws at rest (${what})`, errors.length === 0 && (await idle(page)), errors.slice(0, 2).join("; "));
     await close();
@@ -502,10 +502,10 @@ async function reads(engine, browser) {
       found[name] = Number((await contrastOf(page, page.locator(selector).first())).ratio.toFixed(2));
     };
     await look("select", "#order [data-current]");
-    await look("placeholder", "#city .lgw-select__placeholder");
+    await look("placeholder", "#city .sklo-select__placeholder");
     await page.locator("#order").click();
     await settled(page, LIST);
-    await look("option", `${LIST} [role=option]:nth-child(3) .lgw-menu__label, ${LIST} [role=option]:nth-of-type(2)`);
+    await look("option", `${LIST} [role=option]:nth-child(3) .sklo-menu__label, ${LIST} [role=option]:nth-of-type(2)`);
     await page.keyboard.press("Escape");
     await gone(page, LIST);
     const [x, y] = await middle(page, "#card");
@@ -525,10 +525,10 @@ async function narrow(engine, browser) {
     const fits = async (what) => {
       const { out, sideways } = await page.evaluate(() => {
         const wide = document.documentElement.clientWidth;
-        const seen = ".lgw-select, .lgw-menu__content, .lgw-stepper, .lgw-pages, .lgw-tabbar-group > *";
+        const seen = ".sklo-select, .sklo-menu__content, .sklo-stepper, .sklo-pages, .sklo-tabbar-group > *";
         const out = [...document.querySelectorAll(seen)].filter((el) => {
           const { left, right, top, bottom, width } = el.getBoundingClientRect();
-          return width > 0 && (left < -0.5 || right > wide + 0.5 || (el.matches(".lgw-menu__content") && (top < 0 || bottom > innerHeight)));
+          return width > 0 && (left < -0.5 || right > wide + 0.5 || (el.matches(".sklo-menu__content") && (top < 0 || bottom > innerHeight)));
         });
         return { out: out.map((el) => el.id || el.className), sideways: document.scrollingElement.scrollWidth - wide };
       });
@@ -558,7 +558,7 @@ async function narrow(engine, browser) {
     for (const to of [0, 300]) {
       await bar.page.evaluate((to) => scrollTo(0, to), to);
       await bar.page.waitForTimeout(700 * slow);
-      const out = await bar.page.evaluate(() => [...document.querySelectorAll(".lgw-tabbar-group > *, .lgw-tabbar-group__accessory button")].filter((el) => el.getBoundingClientRect().left < 0 || el.getBoundingClientRect().right > innerWidth).length);
+      const out = await bar.page.evaluate(() => [...document.querySelectorAll(".sklo-tabbar-group > *, .sklo-tabbar-group__accessory button")].filter((el) => el.getBoundingClientRect().left < 0 || el.getBoundingClientRect().right > innerWidth).length);
       check(engine, `320 px, ${dir}: the tab bar and what goes along stay on the screen (${to ? "folded" : "unfolded"})`, out === 0, `${out}`);
     }
     await bar.close();
@@ -592,8 +592,8 @@ async function settings(engine, browser) {
     await page.keyboard.press("End");
     await page.waitForTimeout(700 * slow);
     done.pages = await page.evaluate(() => {
-      const mark = document.querySelector("#pages .lgw-pages__mark").getBoundingClientRect();
-      const row = document.querySelector("#pages .lgw-pages__row").getBoundingClientRect();
+      const mark = document.querySelector("#pages .sklo-pages__mark").getBoundingClientRect();
+      const row = document.querySelector("#pages .sklo-pages__row").getBoundingClientRect();
       return Math.abs(row.right - 8 - (mark.left + mark.right) / 2) < 0.6 && mark.width > 7;
     });
     // On a button there is only so much frost: enough for a page whose text has the ink of what is under it.
@@ -608,7 +608,7 @@ async function settings(engine, browser) {
 
 async function leaks(engine, browser) {
   const { page, errors, close } = await open(browser);
-  const counted = () => page.evaluate(() => ({ nodes: document.querySelectorAll("*").length, layers: window.__lgwEngine.stats().layers }));
+  const counted = () => page.evaluate(() => ({ nodes: document.querySelectorAll("*").length, layers: window.__skloEngine.stats().layers }));
   await idle(page);
   const before = await counted();
   await page.evaluate(async () => {

@@ -63,8 +63,8 @@ export function collectErrors(page) {
 
 /** Waits until the page's first control is WebGL glass with every shader compiled; until then it is CSS frost. */
 export async function glassReady(page, timeout = 15_000) {
-  await page.waitForFunction(() => document.querySelector(".lgw-tabbar, .lgw-button")?.dataset.glassMode === "gl", null, { timeout });
-  await page.waitForFunction(() => window.__lgwEngine?.stats().compiling === false, null, { timeout });
+  await page.waitForFunction(() => document.querySelector(".sklo-tabbar, .sklo-button")?.dataset.glassMode === "gl", null, { timeout });
+  await page.waitForFunction(() => window.__skloEngine?.stats().compiling === false, null, { timeout });
 }
 
 /**

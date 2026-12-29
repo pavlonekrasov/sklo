@@ -16,9 +16,9 @@ const { check, finish } = createReport("verify-sidebar");
 const HAND = { viewport: { width: 390, height: 780 } };
 const open = (browser, query, options) => openBench(browser, "/lab/panels", "#nav", query, { ...HAND, ...options });
 
-const BAR = ".lgw-sidebar__content";
+const BAR = ".sklo-sidebar__content";
 const click = (page, selector) => page.locator(selector).evaluate((element) => element.click());
-const row = (name) => `${BAR} .lgw-sidebar__item:has-text("${name}")`;
+const row = (name) => `${BAR} .sklo-sidebar__item:has-text("${name}")`;
 
 async function opened(page) {
   await page.locator("#nav").click();
@@ -130,7 +130,7 @@ async function closes(engine, browser) {
   // The veil goes with the panel, from wherever that is.
   await page.evaluate(() => window.hold());
   await click(page, "#nav");
-  const veil = () => Number(document.querySelector(".lgw-sidebar__veil")?.style.opacity ?? 0);
+  const veil = () => Number(document.querySelector(".sklo-sidebar__veil")?.style.opacity ?? 0);
   const seen = await film(page, 9, veil);
   for (const wait of [5, 6, 4, 90]) {
     if ((await page.locator("#nav").getAttribute("aria-expanded")) === "true") await page.keyboard.press("Escape");
@@ -156,7 +156,7 @@ async function closes(engine, browser) {
 async function leaves(engine, browser) {
   const { page, errors, close } = await open(browser, "back=1");
   const length = () => page.evaluate(() => history.length);
-  const marked = () => page.evaluate(() => Boolean(history.state?.lgwPanel));
+  const marked = () => page.evaluate(() => Boolean(history.state?.skloPanel));
   const start = page.url();
   const before = await length();
   await opened(page);
@@ -169,7 +169,7 @@ async function leaves(engine, browser) {
   await rest(page, BAR);
   await page.keyboard.press("Escape");
   await gone(page, BAR);
-  await page.waitForFunction(() => !history.state?.lgwPanel);
+  await page.waitForFunction(() => !history.state?.skloPanel);
   check(engine, "Closed in any other way, its entry goes too", page.url() === start);
 
   // Faster than the history can follow.
@@ -223,9 +223,9 @@ async function leaves(engine, browser) {
 }
 
 const LABELS = {
-  title: ".lgw-sidebar__title",
-  "last title": ".lgw-sidebar__section:nth-of-type(2) .lgw-sidebar__title",
-  current: ".lgw-sidebar__item[aria-current] .lgw-sidebar__label",
+  title: ".sklo-sidebar__title",
+  "last title": ".sklo-sidebar__section:nth-of-type(2) .sklo-sidebar__title",
+  current: ".sklo-sidebar__item[aria-current] .sklo-sidebar__label",
   page: row("Archive"),
   "last page": row("Ideas"),
   "no page": row("Empty bin"),
@@ -258,12 +258,12 @@ async function narrow(engine, browser) {
     const state = await page.evaluate((q) => {
       const panel = document.querySelector(q);
       const at = panel.getBoundingClientRect();
-      const parts = [...panel.querySelectorAll("a, button, h2, input, .lgw-sidebar__label")].map((element) => element.getBoundingClientRect()).filter(({ width }) => width > 0);
+      const parts = [...panel.querySelectorAll("a, button, h2, input, .sklo-sidebar__label")].map((element) => element.getBoundingClientRect()).filter(({ width }) => width > 0);
       return {
         side: at.left < innerWidth - at.right ? "left" : "right",
         inside: at.left >= 0 && at.right <= innerWidth && at.bottom <= innerHeight,
         out: parts.filter(({ left, right }) => left < at.left - 0.5 || right > at.right + 0.5).length,
-        low: Math.min(...[...panel.querySelectorAll(".lgw-sidebar__item")].map((element) => element.offsetHeight)),
+        low: Math.min(...[...panel.querySelectorAll(".sklo-sidebar__item")].map((element) => element.offsetHeight)),
       };
     }, BAR);
     check(engine, `320 px, ${dir}, long texts: it stays on the screen, at the side its button is on`, state.inside && state.out === 0 && state.low >= 44 && state.side === (dir === "rtl" ? "right" : "left"), JSON.stringify(state));
@@ -325,7 +325,7 @@ async function settings(engine, browser) {
     await rest(page, BAR);
     const found = await readable(page);
     const { height } = await page.locator(BAR).boundingBox();
-    const veil = await page.evaluate(() => Number(getComputedStyle(document.querySelector(".lgw-sidebar__veil")).opacity));
+    const veil = await page.evaluate(() => Number(getComputedStyle(document.querySelector(".sklo-sidebar__veil")).opacity));
     await page.keyboard.press("Escape");
     const left = await gone(page, BAR);
     const weak = Object.entries(found).filter(([, ratio]) => ratio < 4.5);
@@ -337,7 +337,7 @@ async function settings(engine, browser) {
 
 async function leaks(engine, browser) {
   const { page, errors, close } = await open(browser, "back=1");
-  const counted = () => page.evaluate(() => ({ nodes: document.querySelectorAll("*").length, layers: window.__lgwEngine.stats().layers }));
+  const counted = () => page.evaluate(() => ({ nodes: document.querySelectorAll("*").length, layers: window.__skloEngine.stats().layers }));
   await idle(page);
   const before = await counted();
   await page.evaluate(async () => {

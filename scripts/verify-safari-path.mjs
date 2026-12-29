@@ -52,8 +52,8 @@ async function shootLoad(b) {
   }
   await page.waitForTimeout(1600);
   const dom = await page.evaluate(() => ({
-    tabBarMode: document.querySelector(".lgw-tabbar")?.getAttribute("data-glass-mode") ?? null,
-    engine: window.__lgwEngine?.stats() ?? null,
+    tabBarMode: document.querySelector(".sklo-tabbar")?.getAttribute("data-glass-mode") ?? null,
+    engine: window.__skloEngine?.stats() ?? null,
   }));
   const box = await page.locator(".lab-dock__row--bar").boundingBox();
   const dpr = await page.evaluate(() => window.devicePixelRatio);

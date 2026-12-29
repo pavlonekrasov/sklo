@@ -2,7 +2,7 @@ name: CI
 
 # Every branch gets CI, not only main: a push to any branch runs it, and so does every pull
 # request whatever its base, so stacked PRs show checks too. Guarded by
-# packages/liquid-glass-web/tests/ci-contract.test.mjs (AGENTS.md, "CI on every branch").
+# packages/sklo/tests/ci-contract.test.mjs (AGENTS.md, "CI on every branch").
 on:
   push:
     branches: ["**"]

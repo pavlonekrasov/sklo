@@ -1,7 +1,7 @@
 // Builds what the lab's Export dialog copies: the tuned material as TSX or JSX, and a prompt for a coding agent.
 // Pure string building with type-only imports, so the package's contract test can run it in Node as is.
 
-import type { GlassMotionPreset, GlassVariant } from "@pavlonekrasov/liquid-glass-web";
+import type { GlassMotionPreset, GlassVariant } from "sklo";
 
 /** What the lab and the component pages have a control for. Everything else keeps its default. */
 export interface TunedGlass {
@@ -21,8 +21,8 @@ export type ExportScope = "material" | "scene";
 export type ExportLanguage = "tsx" | "jsx";
 export type ExportFormat = ExportLanguage | "prompt";
 
-export const PACKAGE_NAME = "@pavlonekrasov/liquid-glass-web";
-export const SKILL_SOURCE = "pavlonekrasov/liquid-glass-web";
+export const PACKAGE_NAME = "sklo";
+export const SKILL_SOURCE = "pavlonekrasov/sklo";
 
 export function exportFilename(scope: ExportScope, format: ExportFormat): string {
   if (format === "prompt") return "prompt.md";
@@ -257,7 +257,7 @@ Rebuild the app's main navigation as this composition, using the app's real sect
 
 - \`dock\` pins the row to the bottom of the window: \`position: fixed\` with a \`z-index\` above \`GlassScrollEdge\` (45), \`left: 50%\` with \`translate: -50% 0\` and \`width: max-content\`, and \`bottom: max(24px, env(safe-area-inset-bottom))\`.
 - \`GlassTabBar\` items come from the app's routes, not placeholder tabs. Keep its labels and icons, and connect \`value\` and \`onChange\` to the router.
-- Icons come from the icon library the app already uses (@phosphor-icons/react if it has none). Pass the icon element as is, with no size prop: each slot sizes its \`<svg>\` (17px in a tab, 20px in a round button). To change that, set \`--lgw-icon-size\` on the component.
+- Icons come from the icon library the app already uses (@phosphor-icons/react if it has none). Pass the icon element as is, with no size prop: each slot sizes its \`<svg>\` (17px in a tab, 20px in a round button). To change that, set \`--sklo-icon-size\` on the component.
 - Use the round button for the app's search or main action. At 60px it is as high as the tab bar.
 - Add \`GlassSwitch\` and \`GlassSlider\` only where the app has a real setting for them, and leave them out otherwise. Their thumbs turn to glass only while pressed or dragged, which is intended.
 - Where content scrolls under the bar, add \`GlassScrollEdge\` at that edge.`,
@@ -274,7 +274,7 @@ export function generateLabPrompt(c: TunedGlass, scope: ExportScope = "material"
 ## 1. Read the project first
 
 - Find the framework and the root layout or entry module, and the floating controls the app already has (tab bar, toolbar, nav bar, floating buttons, menus).
-- If the \`liquid-glass-web\` agent skill is available, read it and follow it. If it isn't, suggest I install it with \`npx skills add ${SKILL_SOURCE}\`, and work from this prompt meanwhile.
+- If the \`sklo\` agent skill is available, read it and follow it. If it isn't, suggest I install it with \`npx skills add ${SKILL_SOURCE}\`, and work from this prompt meanwhile.
 - If it is unclear which elements should become glass, ask me before you change them.
 
 ## 2. Install
@@ -296,7 +296,7 @@ export ${glassDecl(c, true)}
 How glass finds what is behind it:
 
 - It refracts the page itself: backgrounds, images, video, canvas and text. Nothing has to be wrapped or marked.
-- What lies on top of a glass control, such as a toast or a dialog that covers it, gets \`data-lgw-ignore\`, or the glass takes it for part of the page behind.
+- What lies on top of a glass control, such as a toast or a dialog that covers it, gets \`data-sklo-ignore\`, or the glass takes it for part of the page behind.
 - Position a control or a wrapper of your own around it. To center one, use \`left: 50%\`, \`translate: -50% 0\` (not \`transform\`) and \`width: max-content\`, or it gets only half the window.
 
 ${variantNote(c.variant)}

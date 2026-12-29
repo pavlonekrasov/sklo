@@ -1,7 +1,7 @@
-const GITHUB_REPO = "pavlonekrasov/liquid-glass-web";
+const GITHUB_REPO = "pavlonekrasov/sklo";
 export const GITHUB_URL = `https://github.com/${GITHUB_REPO}`;
-export const NPM_URL = "https://www.npmjs.com/package/@pavlonekrasov/liquid-glass-web";
-export const SITE_URL = "https://liquidglass.pavlonekrasov.com";
+export const NPM_URL = "https://www.npmjs.com/package/sklo";
+export const SITE_URL = "https://sklo.pavlonekrasov.com";
 export const PACKAGE_VERSION = "3.0.0";
 
 /**
@@ -23,7 +23,7 @@ export async function getGitHubStars(): Promise<number | null> {
     const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}`, {
       headers: {
         Accept: "application/vnd.github+json",
-        "User-Agent": "liquid-glass-web-docs",
+        "User-Agent": "sklo-docs",
       },
       next: { revalidate: STARS_LAST_SEC },
       signal: AbortSignal.timeout(1800),

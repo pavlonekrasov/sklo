@@ -91,7 +91,7 @@ const tap = async (page, [x, y]) => {
 const idles = async (page) => {
   const start = Date.now();
   while (Date.now() - start < timeout / 6) {
-    if ((await page.evaluate(() => window.__lgwEngine.stats().fps)) === 0) return Date.now() - start;
+    if ((await page.evaluate(() => window.__skloEngine.stats().fps)) === 0) return Date.now() - start;
     await page.waitForTimeout(100);
   }
   return null;
@@ -101,7 +101,7 @@ const took = (ms) => (ms === null ? `still drawing after ${timeout / 6000} s` : 
 async function tabs(engine, browser) {
   const { page, errors, close } = await open(browser, "/lab?paused=1");
   await glassReady(page, timeout);
-  const bar = page.locator(".lgw-tabbar").first();
+  const bar = page.locator(".sklo-tabbar").first();
   const tab = (i) => bar.locator("[role=tab]").nth(i);
   const count = await bar.locator("[role=tab]").count();
   const selected = () => bar.locator("[role=tab]").evaluateAll((all) => all.findIndex((t) => t.ariaSelected === "true"));
@@ -190,11 +190,11 @@ async function edges(engine, browser) {
     await settle(page, 500);
     const { over, beside, off } = await page.evaluate(() => {
       const { scrollWidth, clientWidth } = document.documentElement;
-      const canvases = [...document.querySelectorAll(".lgw-gl-canvas")].filter((c) => c.style.width);
+      const canvases = [...document.querySelectorAll(".sklo-gl-canvas")].filter((c) => c.style.width);
       const rects = canvases.map((c) => [c.getBoundingClientRect(), c.parentElement.getBoundingClientRect(), c]);
       // A control's canvas has the same margin above as below, but for the steps of 16 device px that it grows in.
       const step = 16 / devicePixelRatio;
-      const controls = rects.filter(([, , c]) => c.parentElement.matches(".lgw-tabbar, .lgw-segmented, .lgw-slider, .lgw-switch"));
+      const controls = rects.filter(([, , c]) => c.parentElement.matches(".sklo-tabbar, .sklo-segmented, .sklo-slider, .sklo-switch"));
       return {
         over: scrollWidth - clientWidth,
         beside: rects.filter(([r]) => r.left < -0.5 || r.right > clientWidth + 0.5).map(([r, , c]) => `${c.className} ${r.left.toFixed(1)}..${r.right.toFixed(1)}`),
@@ -571,7 +571,7 @@ const watchLeaving = () => {
   }
   let last = 0;
   addEventListener("click", ({ target }) => {
-    if (!target.closest(".lgw-sidebar__item")) return;
+    if (!target.closest(".sklo-sidebar__item")) return;
     window.chosen = performance.now();
     window.left = NaN;
     window.gap = 0;
@@ -590,9 +590,9 @@ const watchFetches = () => {
   window.drawn = [];
   const { drawImage } = CanvasRenderingContext2D.prototype;
   CanvasRenderingContext2D.prototype.drawImage = function (...args) {
-    if (this.canvas.classList.contains("lgw-menu__canvas")) {
+    if (this.canvas.classList.contains("sklo-menu__canvas")) {
       // One that stands still is drawn as well, when what is behind it moves.
-      const { glassMode } = document.querySelector(".lgw-menu__content")?.dataset ?? {};
+      const { glassMode } = document.querySelector(".sklo-menu__content")?.dataset ?? {};
       if (glassMode === "gl-morph") window.drawn.push(performance.now());
     }
     return drawImage.apply(this, args);
@@ -612,14 +612,14 @@ const watchFetches = () => {
 async function closingOverCanvas(engine, browser) {
   const { page, errors, close } = await open(browser, "/lab", { before: watchFetches });
   await glassReady(page, timeout);
-  const trigger = page.locator(".lgw-menu__trigger").first();
+  const trigger = page.locator(".sklo-menu__trigger").first();
   await trigger.scrollIntoViewIfNeeded();
   await settle(page, 600);
   const button = middle(await trigger.boundingBox());
   const during = [];
   for (let i = 0; i < 4; i++) {
     await tap(page, button);
-    await page.locator(".lgw-menu__content").waitFor();
+    await page.locator(".sklo-menu__content").waitFor();
     // Every other one is closed while the glass is still coming to rest from opening.
     await settle(page, i % 2 ? 900 : 600);
     await page.evaluate(() => {
@@ -627,7 +627,7 @@ async function closingOverCanvas(engine, browser) {
         const pressed = () => {
           const from = performance.now();
           new MutationObserver((_, observer) => {
-            if (document.querySelector(".lgw-menu__content")) return;
+            if (document.querySelector(".sklo-menu__content")) return;
             observer.disconnect();
             // The first frame starts the fold, and may still fetch what was asked before. React removes the
             // panel some time after the last.
@@ -686,7 +686,7 @@ async function leaving(engine, browser) {
   await glassReady(page, timeout);
   await settle(page, 1500);
   const button = async () => middle(await page.locator(".docs-glass-nav__toggle").boundingBox());
-  const row = (name) => page.locator(".lgw-sidebar__item", { hasText: new RegExp(`^${name}$`) });
+  const row = (name) => page.locator(".sklo-sidebar__item", { hasText: new RegExp(`^${name}$`) });
   await page.evaluate(watchLeaving);
   const waits = [];
   const moves = [];
@@ -727,7 +727,7 @@ async function leaving(engine, browser) {
   );
   const again = await page.evaluate(() => window.again);
   check(engine, "Leaving: no shader is compiled twice", again === 0, `${again} again`);
-  const frost = await page.locator('.lgw-button:visible:not([data-glass-mode="gl"])').count();
+  const frost = await page.locator('.sklo-button:visible:not([data-glass-mode="gl"])').count();
   check(engine, "Leaving: the new page's buttons are glass", frost === 0, `${frost} still frost`);
   check(engine, "Leaving: no page errors", errors.length === 0, errors[0]);
   await close();
@@ -737,7 +737,7 @@ async function leaving(engine, browser) {
 async function sections(engine, browser) {
   const { page, errors, found, close } = await open(browser, "/components", { viewport: { width: 390, height: 780 } });
   if (!found) return close();
-  const pill = page.locator(".docs-page-menu .lgw-menu__trigger");
+  const pill = page.locator(".docs-page-menu .sklo-menu__trigger");
   const rows = page.getByRole("menuitem");
   const wrong = [];
   const widths = new Set();
@@ -816,7 +816,7 @@ const watchPrints = () => {
     const upload = WebGL2RenderingContext.prototype[name];
     WebGL2RenderingContext.prototype[name] = function (...args) {
       const sheet = args.at(-1);
-      const button = document.querySelector(".docs-page-menu .lgw-menu__trigger");
+      const button = document.querySelector(".docs-page-menu .sklo-menu__trigger");
       const box = button?.getBoundingClientRect();
       // A word of the page may have the button's proportions, but not its size.
       if (
@@ -825,7 +825,7 @@ const watchPrints = () => {
         sheet.height > box.height * 0.8 &&
         Math.abs(sheet.width / sheet.height - box.width / box.height) < 0.05
       ) {
-        const { a, b } = new DOMMatrix(getComputedStyle(button.querySelector(".lgw-button__icon--trailing svg")).transform);
+        const { a, b } = new DOMMatrix(getComputedStyle(button.querySelector(".sklo-button__icon--trailing svg")).transform);
         const last = inkOf(sheet, 0.755, 0.9);
         window.prints.push({ first: inkOf(sheet, 0.1, 0.26).sum, last: last.sum, long: last.long, turned: (Math.atan2(b, a) * 180) / Math.PI });
       }
@@ -842,7 +842,7 @@ async function plates(engine, browser) {
   await glassReady(page, timeout);
   await idles(page);
   // No glass is near the sidebar, so what moves there is no reason to read the page all the time.
-  const readings = () => page.evaluate(() => window.__lgwEngine.stats().page.readings);
+  const readings = () => page.evaluate(() => window.__skloEngine.stats().page.readings);
   const links = await page.locator(".docs-sidebar a").evaluateAll((all) =>
     all.map((a) => a.getBoundingClientRect()).map(({ left, top, height }) => [left + 60, top + height / 2]),
   );
@@ -869,7 +869,7 @@ async function plates(engine, browser) {
   const more = await hover(2, true);
   check(engine, "Plates: the glass doesn't read the page over and over for one it can't see", during <= 1 && more <= 2, `${during} times on the way, ${more} with another change`);
   const last = await readings();
-  const read = await page.waitForFunction((last) => window.__lgwEngine.stats().page.readings > last, last).then(() => true, () => false);
+  const read = await page.waitForFunction((last) => window.__skloEngine.stats().page.readings > last, last).then(() => true, () => false);
   check(engine, "Plates: it does once that is still", read);
   await idles(page);
   /** Where the plate in `list` is, and the row or tab in it that `row` says, on each of `frames` frames. */
@@ -979,8 +979,8 @@ async function menuIcons(engine, browser) {
   if (!found) return close();
   await glassReady(page, timeout);
   await settle(page, 1200);
-  const pill = page.locator(".docs-page-menu .lgw-menu__trigger");
-  const chevron = pill.locator(".lgw-button__icon--trailing svg");
+  const pill = page.locator(".docs-page-menu .sklo-menu__trigger");
+  const chevron = pill.locator(".sklo-button__icon--trailing svg");
   const angle = () =>
     chevron.evaluate((svg) => {
       const { a, b } = new DOMMatrix(getComputedStyle(svg).transform);

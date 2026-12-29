@@ -87,8 +87,8 @@ export const CHOICE_DOCS: readonly ComponentDocSpec[] = [
     example: `"use client";
 
 import { useState } from "react";
-import { GlassSelect, type GlassSelectItem } from "@pavlonekrasov/liquid-glass-web";
-import "@pavlonekrasov/liquid-glass-web/styles.css";
+import { GlassSelect, type GlassSelectItem } from "sklo";
+import "sklo/styles.css";
 
 const orders: readonly GlassSelectItem[] = [
   { id: "newest", label: "Newest first" },
@@ -140,8 +140,8 @@ export function SortBy() {
     ],
     example: `"use client";
 
-import { GlassContextMenu } from "@pavlonekrasov/liquid-glass-web";
-import "@pavlonekrasov/liquid-glass-web/styles.css";
+import { GlassContextMenu } from "sklo";
+import "sklo/styles.css";
 
 export function Photo() {
   return (
@@ -218,8 +218,8 @@ export function Photo() {
     example: `"use client";
 
 import { useState } from "react";
-import { GlassStepper } from "@pavlonekrasov/liquid-glass-web";
-import "@pavlonekrasov/liquid-glass-web/styles.css";
+import { GlassStepper } from "sklo";
+import "sklo/styles.css";
 
 export function Copies() {
   const [copies, setCopies] = useState(1);
@@ -279,8 +279,8 @@ export function Copies() {
     example: `"use client";
 
 import { useState } from "react";
-import { GlassPageControl } from "@pavlonekrasov/liquid-glass-web";
-import "@pavlonekrasov/liquid-glass-web/styles.css";
+import { GlassPageControl } from "sklo";
+import "sklo/styles.css";
 
 export function Photos() {
   const [page, setPage] = useState(0);

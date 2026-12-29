@@ -20,7 +20,7 @@ import {
   GlassStepper,
   GlassTabBar,
   GlassToolbar,
-} from "@pavlonekrasov/liquid-glass-web";
+} from "sklo";
 import { BenchPage, useBench } from "./BenchPage";
 import "./ChoiceBench.css";
 

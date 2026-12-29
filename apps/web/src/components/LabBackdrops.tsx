@@ -153,23 +153,23 @@ export function TwistedRibbonBackdrop() {
     <div className="lab-ribbon" aria-hidden="true">
       <svg className="lab-ribbon__svg" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
         <defs>
-          <radialGradient id="lgw-ribbon-bg-1" cx="76%" cy="38%" r="58%">
+          <radialGradient id="sklo-ribbon-bg-1" cx="76%" cy="38%" r="58%">
             <stop offset="0%" stopColor="#d97706" stopOpacity="0.88" />
             <stop offset="48%" stopColor="#4c1d95" stopOpacity="0.72" />
             <stop offset="100%" stopColor="#090724" stopOpacity="1" />
           </radialGradient>
-          <radialGradient id="lgw-ribbon-bg-2" cx="20%" cy="22%" r="52%">
+          <radialGradient id="sklo-ribbon-bg-2" cx="20%" cy="22%" r="52%">
             <stop offset="0%" stopColor="#1d2b8f" stopOpacity="0.95" />
             <stop offset="100%" stopColor="#060418" stopOpacity="0" />
           </radialGradient>
-          <filter id="lgw-ribbon-shadow" x="-10%" y="-10%" width="120%" height="120%">
+          <filter id="sklo-ribbon-shadow" x="-10%" y="-10%" width="120%" height="120%">
             <feDropShadow dx="0" dy="26" stdDeviation="24" floodColor="#050311" floodOpacity="0.58" />
           </filter>
         </defs>
         <rect width="1440" height="900" fill="#090724" />
-        <rect width="1440" height="900" fill="url(#lgw-ribbon-bg-1)" />
-        <rect width="1440" height="900" fill="url(#lgw-ribbon-bg-2)" />
-        <g filter="url(#lgw-ribbon-shadow)">
+        <rect width="1440" height="900" fill="url(#sklo-ribbon-bg-1)" />
+        <rect width="1440" height="900" fill="url(#sklo-ribbon-bg-2)" />
+        <g filter="url(#sklo-ribbon-shadow)">
           {strands.map((s) => (
             <path
               key={s.offset}

@@ -1,4 +1,4 @@
-import type { GlassIconDescriptor, GlassTabItem } from "@pavlonekrasov/liquid-glass-web";
+import type { GlassIconDescriptor, GlassTabItem } from "sklo";
 
 // `/lab?icons=gradient` draws every icon slot from descriptors, for scripts/verify-icon-slots.mjs.
 // Every tab icon defines the same ids ("g" and "c"), and the tab bar has each icon twice (selected and

@@ -1,12 +1,12 @@
-# How `liquid-glass-web` is built
+# How `sklo` is built
 
 A short tour of version 3 for contributors.
 
 ## Folder layout
 
 ```text
-liquid-glass-web/
-├── packages/liquid-glass-web/
+sklo/
+├── packages/sklo/
 │   ├── src/
 │   │   ├── core/          # The math: shapes, optics, springs, contrast, colors, paint order (no React, no DOM)
 │   │   ├── shaders/       # GLSL ES 3.00
@@ -17,7 +17,7 @@ liquid-glass-web/
 │   │   └── styles/        # Layout, focus rings, icon slots and the CSS frost fallback
 │   └── tests/             # Unit and contract tests in Node
 ├── apps/web/              # The site and the Material Lab (/lab)
-├── skills/liquid-glass-web/   # The Agent Skill and its optical reference
+├── skills/sklo/               # The Agent Skill and its optical reference
 └── scripts/               # Checks in real browsers (Chrome in sRGB and Display P3, Firefox, WebKit)
 ```
 

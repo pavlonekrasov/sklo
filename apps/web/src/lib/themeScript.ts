@@ -1,4 +1,4 @@
-export const THEME_STORAGE_KEY = "lgw-theme";
+export const THEME_STORAGE_KEY = "sklo-theme";
 
 /**
  * Synchronous <head> init script (no React / client boundary) so dark mode

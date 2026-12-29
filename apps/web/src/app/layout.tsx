@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { GeistMono } from "geist/font/mono";
 import { GeistSerifRegular } from "geist/font/serif/regular";
-import "@pavlonekrasov/liquid-glass-web/styles.css";
+import "sklo/styles.css";
 import { GITHUB_URL, NPM_URL, PACKAGE_VERSION, SITE_URL } from "@/lib/github";
 import { THEME_INIT_SCRIPT } from "@/lib/themeScript";
 import "./fonts/fallbacks.css";
@@ -46,12 +46,13 @@ const fontVariables = [GeistSerifRegular, geist, geistExt, GeistMono]
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: "liquid-glass-web — Liquid Glass material engine for the web",
-    template: "%s — liquid-glass-web",
+    default: "sklo — Liquid Glass material engine for the web",
+    template: "%s — sklo",
   },
   description:
     "Apple's Liquid Glass material engine for the web. React controls that refract and light what sits behind them in every major browser, and a Material Lab to tune them in.",
   keywords: [
+    "sklo",
     "liquid glass",
     "liquid-glass-web",
     "Apple Liquid Glass",
@@ -72,14 +73,14 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     url: SITE_URL,
-    siteName: "liquid-glass-web",
-    title: "liquid-glass-web — Liquid Glass material engine for the web",
+    siteName: "sklo",
+    title: "sklo — Liquid Glass material engine for the web",
     description:
       "React controls that refract and light whatever is behind them, like real glass, in every major browser, and a live Material Lab.",
   },
   twitter: {
     card: "summary_large_image",
-    title: "liquid-glass-web — Liquid Glass material engine for the web",
+    title: "sklo — Liquid Glass material engine for the web",
     description:
       "Apple's Liquid Glass material engine for the web. Real refraction, native spring motion, adaptive contrast, and a live Material Lab.",
   },
@@ -88,7 +89,7 @@ export const metadata: Metadata = {
 const SOFTWARE_JSON_LD = {
   "@context": "https://schema.org",
   "@type": "SoftwareSourceCode",
-  name: "liquid-glass-web",
+  name: "sklo",
   version: PACKAGE_VERSION,
   description:
     "Apple's Liquid Glass material engine for the web: React controls that refract and light whatever is behind them across Chrome, Safari, iOS, and Firefox.",

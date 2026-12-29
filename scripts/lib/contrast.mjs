@@ -118,7 +118,7 @@ export async function contrastOf(page, part) {
 async function readOnGlass(page) {
   const parts = await page.evaluate(() => {
     const found = [];
-    for (const surface of document.querySelectorAll(".lgw-glass-surface")) {
+    for (const surface of document.querySelectorAll(".sklo-glass-surface")) {
       const add = (kind, el, name, rect, style = getComputedStyle(el)) => {
         if (el.closest(":disabled, [aria-disabled=true], [inert]") || rect.width < 1 || rect.height < 1) return;
         const at = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);

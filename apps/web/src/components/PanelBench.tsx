@@ -18,7 +18,7 @@ import {
   GlassSlider,
   GlassSwitch,
   type GlassSheetDetent,
-} from "@pavlonekrasov/liquid-glass-web";
+} from "sklo";
 import { BENCH_TEXT, BenchPage, useBench } from "./BenchPage";
 
 const FOLDERS = ["Work", "Home", "Garden", "Recipes", "Travel", "Letters", "Receipts", "Ideas"];

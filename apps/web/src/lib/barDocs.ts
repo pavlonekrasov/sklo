@@ -39,8 +39,8 @@ export const BAR_DOCS: readonly ComponentDocSpec[] = [
     ],
     example: `"use client";
 
-import { GlassButton, GlassMenu, GlassToolbar } from "@pavlonekrasov/liquid-glass-web";
-import "@pavlonekrasov/liquid-glass-web/styles.css";
+import { GlassButton, GlassMenu, GlassToolbar } from "sklo";
+import "sklo/styles.css";
 
 export function NoteToolbar() {
   return (
@@ -127,13 +127,13 @@ export function NoteToolbar() {
     ],
     notes: [
       "Accepts the attributes of an input, such as name, autoFocus, and onKeyDown. className and style are for the element around the field, which is as wide as it can grow.",
-      "--lgw-search-width sets how wide it is at rest (240px), and --lgw-search-height how high it is.",
+      "--sklo-search-width sets how wide it is at rest (240px), and --sklo-search-height how high it is.",
       "Escape clears the text first, and leaves the field after that.",
     ],
     example: `"use client";
 
-import { GlassSearchField } from "@pavlonekrasov/liquid-glass-web";
-import "@pavlonekrasov/liquid-glass-web/styles.css";
+import { GlassSearchField } from "sklo";
+import "sklo/styles.css";
 
 export function PageSearch() {
   return <GlassSearchField placeholder="Search notes" onSearch={(text) => console.log(text)} />;

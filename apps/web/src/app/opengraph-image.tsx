@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og";
 import { PACKAGE_VERSION } from "@/lib/github";
 
-export const alt = "liquid-glass-web — Liquid Glass material engine for the web";
+export const alt = "sklo — Liquid Glass material engine for the web";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -33,7 +33,7 @@ export default function OpenGraphImage() {
             letterSpacing: "0.06em",
           }}
         >
-          <span>LIQUID-GLASS-WEB</span>
+          <span>SKLO</span>
           <span>v{PACKAGE_VERSION} · MATERIAL ENGINE</span>
         </div>
 
@@ -73,7 +73,7 @@ export default function OpenGraphImage() {
             fontFamily: "sans-serif",
           }}
         >
-          <span>liquidglass.pavlonekrasov.com</span>
+          <span>sklo.pavlonekrasov.com</span>
           <span>Made by Pavlo Nekrasov</span>
         </div>
       </div>

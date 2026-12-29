@@ -34,13 +34,13 @@ async function tour(browser, slugs, { features, contrast, isDeaf }) {
       await page.waitForTimeout(700);
       await read(`${where}, open`);
       await page.keyboard.press("Escape");
-      await page.waitForFunction(() => !document.querySelector('[aria-haspopup][aria-expanded="true"]') && !history.state?.lgwPanel);
+      await page.waitForFunction(() => !document.querySelector('[aria-haspopup][aria-expanded="true"]') && !history.state?.skloPanel);
       await page.waitForTimeout(400);
     }
   };
   // The settings come on over drawn glass. From the second page on, they are there first.
   await page.goto(`${baseUrl}/components/${slugs[0]}`, { waitUntil: "load" });
-  await page.waitForSelector('.lgw-button[data-glass-mode="gl"]');
+  await page.waitForSelector('.sklo-button[data-glass-mode="gl"]');
   if (contrast) await page.emulateMedia({ contrast });
   if (features) await (await context.newCDPSession(page)).send("Emulation.setEmulatedMedia", { features });
   if (isDeaf) await page.reload({ waitUntil: "load" });

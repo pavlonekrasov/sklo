@@ -53,7 +53,7 @@ async function toolbar(engine, browser) {
   const { page, close } = await open(browser);
   const glass = await page.locator("#group").evaluate((group) => ({
     canvases: group.querySelectorAll("canvas").length,
-    surfaces: group.querySelectorAll(".lgw-glass-surface").length,
+    surfaces: group.querySelectorAll(".sklo-glass-surface").length,
   }));
   check(engine, "Toolbar: a group is one piece of glass, with none on it", glass.canvases === 1 && glass.surfaces === 0, JSON.stringify(glass));
 
@@ -64,8 +64,8 @@ async function toolbar(engine, browser) {
     await page.mouse.move(x + width / 2, y + height / 2);
   };
   const plate = () => {
-    const { left, width } = document.querySelector(".lgw-toolbar__plate").getBoundingClientRect();
-    const { opacity } = document.querySelector(".lgw-toolbar__plate").style;
+    const { left, width } = document.querySelector(".sklo-toolbar__plate").getBoundingClientRect();
+    const { opacity } = document.querySelector(".sklo-toolbar__plate").style;
     return { left, right: left + width, opacity: Number(opacity) };
   };
   await to(0);
@@ -94,10 +94,10 @@ async function toolbar(engine, browser) {
 
 async function popover(engine, browser) {
   const { page, errors, close } = await open(browser);
-  const panel = "#popover-panel, .lgw-popover__content";
+  const panel = "#popover-panel, .sklo-popover__content";
   await page.locator("#popover").focus();
   await page.keyboard.press("Enter");
-  await page.waitForSelector(`.lgw-popover__content[data-glass-mode="gl"]`);
+  await page.waitForSelector(`.sklo-popover__content[data-glass-mode="gl"]`);
   await page.waitForTimeout(100);
   const first = await focused(page);
   await page.keyboard.press("Shift+Tab");
@@ -130,12 +130,12 @@ async function popover(engine, browser) {
   }
   await page.waitForTimeout(900 * slow);
   const open5 = await page.locator("#popover").getAttribute("aria-expanded");
-  check(engine, "Popover: five toggles in a third of a second end open", open5 === "true" && (await page.locator(".lgw-popover__content").count()) === 1, open5);
+  check(engine, "Popover: five toggles in a third of a second end open", open5 === "true" && (await page.locator(".sklo-popover__content").count()) === 1, open5);
 
   // What is on it can be used, and is what folds away.
-  await page.locator(".lgw-popover__content .lgw-switch").click();
+  await page.locator(".sklo-popover__content .sklo-switch").click();
   await page.locator(".bench__field").fill("Final");
-  await page.locator(".lgw-popover__content .lgw-button--prominent").click();
+  await page.locator(".sklo-popover__content .sklo-button--prominent").click();
   check(engine, "Popover: its own button closes it", await gone(page, panel));
   await page.waitForTimeout(100);
   const said = (await log(page)).filter((word) => word.startsWith("popover")).map((word) => word.slice(8));
@@ -151,7 +151,7 @@ async function popover(engine, browser) {
 
 async function lands(engine, browser) {
   const { page, close } = await open(browser, "backdrop=white");
-  const most = await landing(page, "#popover", ".lgw-popover__content");
+  const most = await landing(page, "#popover", ".sklo-popover__content");
   check(engine, "Popover: nothing on it changes on the frame where it lands", most.by < 9, JSON.stringify(most));
   await close();
 }
@@ -180,7 +180,7 @@ async function search(engine, browser) {
     const { page, errors, close } = await open(browser);
     const input = page.locator(`#${id}`);
     const read = (id) => {
-      const field = document.getElementById(id).closest(".lgw-search__field");
+      const field = document.getElementById(id).closest(".sklo-search__field");
       const cancel = field.nextElementSibling;
       const [a, b] = [field.getBoundingClientRect(), cancel.getBoundingClientRect()];
       return { width: a.width, left: a.left, cancel: b.left, cross: Number(cancel.style.opacity), seen: cancel.style.visibility };
@@ -206,10 +206,10 @@ async function search(engine, browser) {
     check(engine, `Search (${id}): Escape clears the text, and then leaves`, cleared.join() === `,${id}` && (await focused(page)) !== id, cleared.join());
     if (id === "search") {
       await input.fill("glass");
-      await page.locator("#search ~ .lgw-search__clear").click();
+      await page.locator("#search ~ .sklo-search__clear").click();
       check(engine, "Search: the clear button leaves the focus in the field", (await input.inputValue()) === "" && (await focused(page)) === "search");
       await input.fill("rim");
-      await page.locator(".lgw-search:has(#search) .lgw-search__cancel").click();
+      await page.locator(".sklo-search:has(#search) .sklo-search__cancel").click();
       await page.waitForTimeout(700 * slow);
       const said = await log(page);
       check(engine, "Search: Return searches, and Cancel empties it and says so", said.includes("search glass") && said.at(-1) === "cancel search" | said.includes("cancel search") && (await input.inputValue()) === "", said.join(" "));
@@ -260,7 +260,16 @@ async function alert(engine, browser) {
   const cancels = (await log(page)).filter((word) => word === "cancel").length;
   check(engine, "Alert: a press beside it is Cancel, and gives the focus back", isGone && cancels === 2 && (await focused(page)) === "ask", `${cancels} ${await focused(page)}`);
 
-  const phone = await open(browser, "", { ...PHONE_HAND });
+  await page.locator("#more").focus();
+  await page.keyboard.press("Enter");
+  await page.waitForSelector("[role=menuitem]");
+  await page.waitForTimeout(100);
+  await page.keyboard.press("Tab");
+  // The toolbar its button is in is one stop, so what comes next is outside.
+  const on = await focused(page);
+  check(engine, "Menu: Tab closes it and goes on from its button", (await gone(page, "[role=menu]")) && on === "popover", on);
+
+  const phone = await open(browser, "", { viewport: { width: 390, height: 780 }, hasTouch: true });
   await phone.page.locator("#ask").tap();
   await rest(phone.page, "[role=alertdialog]");
   const tapped = await tapBeside(phone.page, "[role=alertdialog]", [60, 60]);
@@ -291,7 +300,7 @@ async function alert(engine, browser) {
   await page.evaluate(() => window.hold());
   const read = () => {
     const panel = document.querySelector("[role=alertdialog]");
-    const dimmer = document.querySelector(".lgw-overlay__dimmer");
+    const dimmer = document.querySelector(".sklo-overlay__dimmer");
     if (!panel) return { opacity: 0, dim: 0, scale: null };
     return { opacity: Number(panel.style.opacity), dim: Number(dimmer.style.opacity), scale: panel.getBoundingClientRect().width / panel.offsetWidth };
   };
@@ -299,7 +308,7 @@ async function alert(engine, browser) {
   await page.locator("#ask").evaluate((b) => b.click());
   for (const frames of [4, 3, 6, 2, 5]) {
     seen.push(...(await film(page, frames, read)));
-    const isOpen = await page.evaluate(() => !!document.querySelector("[role=alertdialog]") && !document.querySelector(".lgw-overlay--modal").inert);
+    const isOpen = await page.evaluate(() => !!document.querySelector("[role=alertdialog]") && !document.querySelector(".sklo-overlay--modal").inert);
     if (isOpen) await page.keyboard.press("Escape");
     else await page.locator("#ask").evaluate((b) => b.click());
   }
@@ -309,7 +318,7 @@ async function alert(engine, browser) {
   check(engine, "Alert: turned around five times on its way, it never jumps", leap(seen.map((s) => s.opacity)) < 0.25 && leap(scales) < 0.07, JSON.stringify({ opacity: leap(seen.map((s) => s.opacity)).toFixed(2), scale: leap(scales).toFixed(3) }));
   check(engine, "Alert: the page can be used as soon as it begins to go", usable && (await page.locator("[role=alertdialog]").count()) === 0);
   // On layers of their own while they move, or the whole window is painted again in every frame.
-  const layers = () => page.evaluate(() => [".lgw-overlay__dimmer", "[role=alertdialog]"].map((q) => getComputedStyle(document.querySelector(q)).willChange).join(" / "));
+  const layers = () => page.evaluate(() => [".sklo-overlay__dimmer", "[role=alertdialog]"].map((q) => getComputedStyle(document.querySelector(q)).willChange).join(" / "));
   await page.locator("#ask").evaluate((b) => b.click());
   await film(page, 5, read);
   const moving = await layers();
@@ -337,19 +346,19 @@ async function reads(engine, browser) {
     await look("group", "#toolbar [role=group] >> nth=1 >> button");
     await look("placeholder", "#search");
     await page.locator("#popover").click();
-    await page.waitForSelector(`.lgw-popover__content[data-glass-mode="gl"]`);
+    await page.waitForSelector(`.sklo-popover__content[data-glass-mode="gl"]`);
     await page.waitForTimeout(500 * slow);
-    await look("popover", ".lgw-popover__content .bench__row span");
+    await look("popover", ".sklo-popover__content .bench__row span");
     await look("filled", "#nested");
-    await look("solid", ".lgw-popover__content .lgw-button--prominent");
+    await look("solid", ".sklo-popover__content .sklo-button--prominent");
     await page.keyboard.press("Escape");
-    await gone(page, ".lgw-popover__content");
+    await gone(page, ".sklo-popover__content");
     await page.locator("#delete").click();
     await page.waitForTimeout(700 * slow);
-    await look("title", ".lgw-alert__title");
-    await look("message", ".lgw-alert__message");
-    await look("cancel", ".lgw-alert__cancel");
-    await look("destructive", ".lgw-button--destructive");
+    await look("title", ".sklo-alert__title");
+    await look("message", ".sklo-alert__message");
+    await look("cancel", ".sklo-alert__cancel");
+    await look("destructive", ".sklo-button--destructive");
     const weak = Object.entries(found).filter(([, ratio]) => ratio < 4.5);
     check(engine, `Every label reads over a ${backdrop} page in ${colorScheme} mode (contrast ≥ 4.5)`, weak.length === 0, JSON.stringify(weak.length ? Object.fromEntries(weak) : Math.min(...Object.values(found))));
     await close();
@@ -363,7 +372,7 @@ async function narrow(engine, browser) {
     const spill = () =>
       page.evaluate(() => {
         const wide = document.documentElement.clientWidth;
-        const seen = ".lgw-toolbar, .lgw-toolbar__group, .lgw-popover__content, .lgw-alert, .lgw-alert .lgw-button, .lgw-search__field, .lgw-popover__content > *";
+        const seen = ".sklo-toolbar, .sklo-toolbar__group, .sklo-popover__content, .sklo-alert, .sklo-alert .sklo-button, .sklo-search__field, .sklo-popover__content > *";
         const out = [...document.querySelectorAll(seen)].filter((el) => {
           const { left, right, width } = el.getBoundingClientRect();
           return width > 0 && (left < -0.5 || right > wide + 0.5);
@@ -379,7 +388,7 @@ async function narrow(engine, browser) {
     await page.waitForTimeout(600 * slow);
     await fits("the popover");
     await page.keyboard.press("Escape");
-    await gone(page, ".lgw-popover__content");
+    await gone(page, ".sklo-popover__content");
     await page.locator("#round").focus();
     await page.waitForTimeout(600 * slow);
     await fits("the search field");
@@ -389,7 +398,7 @@ async function narrow(engine, browser) {
     await fits("the alert");
     const inside = await page.locator("[role=alertdialog]").evaluate((panel) => {
       const { top, bottom } = panel.getBoundingClientRect();
-      const text = panel.querySelector(".lgw-alert__text");
+      const text = panel.querySelector(".sklo-alert__text");
       const buttons = [...panel.querySelectorAll("button")].map((b) => b.getBoundingClientRect());
       return { fits: top >= 0 && bottom <= innerHeight, scrolls: text.scrollHeight > text.clientHeight, above: buttons[1].top < buttons[0].top, whole: buttons.every((b) => b.bottom <= bottom) };
     });
@@ -419,24 +428,24 @@ async function settings(engine, browser) {
       check(engine, `${name}: every label and icon on a pane can be read, and those of an open menu`, all[0].read > 8 && all[1].read > all[0].read && all.every(({ weak }) => !weak.length), JSON.stringify(all));
     }
     if (name.startsWith("forced")) {
-      const plates = await page.evaluate(() => [...document.querySelectorAll(".lgw-glass-surface")].map((el) => getComputedStyle(el).backgroundColor));
+      const plates = await page.evaluate(() => [...document.querySelectorAll(".sklo-glass-surface")].map((el) => getComputedStyle(el).backgroundColor));
       check(engine, `${name}: nothing of the page shows through a pane`, plates.every((color) => color.startsWith("rgb(")), [...new Set(plates)].join());
     }
     const done = [];
     await page.locator("#popover").click();
-    await rest(page, ".lgw-popover__content");
-    done.push(await page.locator(".lgw-popover__content").evaluate((el) => getComputedStyle(el).opacity === "1" && el.getBoundingClientRect().left > 0));
-    const popoverReads = (await contrastOf(page, page.locator(".lgw-popover__content .bench__row span").first())).ratio;
+    await rest(page, ".sklo-popover__content");
+    done.push(await page.locator(".sklo-popover__content").evaluate((el) => getComputedStyle(el).opacity === "1" && el.getBoundingClientRect().left > 0));
+    const popoverReads = (await contrastOf(page, page.locator(".sklo-popover__content .bench__row span").first())).ratio;
     await page.keyboard.press("Escape");
-    done.push(await gone(page, ".lgw-popover__content"));
+    done.push(await gone(page, ".sklo-popover__content"));
     await page.locator("#ask").click();
     await rest(page, "[role=alertdialog]");
     done.push(await page.locator("[role=alertdialog]").evaluate((el) => getComputedStyle(el).opacity === "1" && el.getBoundingClientRect().width === el.offsetWidth));
-    const alertReads = (await contrastOf(page, page.locator(".lgw-alert__title"))).ratio;
+    const alertReads = (await contrastOf(page, page.locator(".sklo-alert__title"))).ratio;
     await page.keyboard.press("Escape");
     done.push(await gone(page, "[role=alertdialog]"));
     await page.locator("#search").focus();
-    const isThere = () => getComputedStyle(document.querySelector(".lgw-search:has(#search) .lgw-search__cancel")).opacity === "1";
+    const isThere = () => getComputedStyle(document.querySelector(".sklo-search:has(#search) .sklo-search__cancel")).opacity === "1";
     done.push(await page.waitForFunction(isThere, null, { timeout: 5000 * slow }).then(() => true, () => false));
     check(engine, `${name}: everything opens, closes and can be read`, done.every(Boolean) && popoverReads >= 4.5 && alertReads >= 4.5, JSON.stringify({ done, popoverReads, alertReads }));
     check(engine, `${name}: no errors`, errors.length === 0, errors.slice(0, 2).join("; "));
@@ -454,7 +463,7 @@ async function settings(engine, browser) {
 
 async function leaks(engine, browser) {
   const { page, errors, close } = await open(browser);
-  const counted = () => page.evaluate(() => ({ nodes: document.querySelectorAll("*").length, layers: window.__lgwEngine.stats().layers }));
+  const counted = () => page.evaluate(() => ({ nodes: document.querySelectorAll("*").length, layers: window.__skloEngine.stats().layers }));
   await idle(page);
   const before = await counted();
   // On a clock of its own, so that 50 times take a second or two.

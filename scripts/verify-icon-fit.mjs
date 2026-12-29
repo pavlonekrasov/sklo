@@ -6,8 +6,8 @@
 //  Fit:       Lucide (width="24"), Tabler (width="24"), Phosphor (width="1em") and Heroicons (no size at
 //             all) draw at the slot's size ± 0.5 px: 17 tab, 20 tab in the icons bar, 15 segment,
 //             15/17/19 button sm/md/lg, 20 round button, 17 slider, 12 switch.
-//  Resize:    --lgw-icon-size: 22px on the component draws every library's icon at 22.
-//  Opt out:   --lgw-icon-size: auto gives Lucide and Tabler back their own 24 px.
+//  Resize:    --sklo-icon-size: 22px on the component draws every library's icon at 22.
+//  Opt out:   --sklo-icon-size: auto gives Lucide and Tabler back their own 24 px.
 //  Override:  a class or an inline width on the icon still wins (the rule has zero specificity).
 //  Others:    an icon font keeps its own font size; a descriptor icon keeps its existing size.
 //
@@ -22,12 +22,12 @@ import { chromium, firefox, webkit } from "playwright";
 import { webkitPath } from "./lib/browsers.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const pkgDir = path.join(repo, "packages/liquid-glass-web");
+const pkgDir = path.join(repo, "packages/sklo");
 // Everything resolves from the package, so dist/ and the icons share its one React.
 const require = createRequire(path.join(pkgDir, "package.json"));
 const { createElement: h } = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
-const lgw = require(path.join(pkgDir, "dist/index.cjs"));
+const sklo = require(path.join(pkgDir, "dist/index.cjs"));
 const css = readFileSync(path.join(pkgDir, "dist/styles.css"), "utf8");
 
 // Phosphor's CommonJS build doesn't load in Node (its package.json says "type": "module"), so it comes in as ESM.
@@ -45,15 +45,15 @@ const OWN_SIZE = { lucide: 24, tabler: 24 };
 const noop = () => {};
 /** Every icon slot, holding `icon`, with the slot's default size. */
 const SLOTS = [
-  ["tab", 17, (icon, style) => h(lgw.GlassTabBar, { items: [{ id: "a", label: "A", icon }], value: "a", onChange: noop, style })],
-  ["tab-icons", 20, (icon, style) => h(lgw.GlassTabBar, { items: [{ id: "a", label: "A", icon }], value: "a", onChange: noop, size: "icons", style })],
-  ["round", 20, (icon, style) => h(lgw.GlassButton, { iconOnly: true, "aria-label": "A", leadingIcon: icon, style })],
-  ["segment", 15, (icon, style) => h(lgw.GlassSegmentedControl, { items: [{ id: "a", label: "A", icon }], value: "a", onChange: noop, style })],
-  ["button-sm", 15, (icon, style) => h(lgw.GlassButton, { size: "sm", leadingIcon: icon, style }, "A")],
-  ["button-md", 17, (icon, style) => h(lgw.GlassButton, { leadingIcon: icon, style }, "A")],
-  ["button-lg", 19, (icon, style) => h(lgw.GlassButton, { size: "lg", leadingIcon: icon, style }, "A")],
-  ["slider", 17, (icon, style) => h(lgw.GlassSlider, { value: 0.5, onValueChange: noop, "aria-label": "A", minIcon: icon, style })],
-  ["switch", 12, (icon, style) => h(lgw.GlassSwitch, { checked: true, onCheckedChange: noop, "aria-label": "A", onIcon: icon, style })],
+  ["tab", 17, (icon, style) => h(sklo.GlassTabBar, { items: [{ id: "a", label: "A", icon }], value: "a", onChange: noop, style })],
+  ["tab-icons", 20, (icon, style) => h(sklo.GlassTabBar, { items: [{ id: "a", label: "A", icon }], value: "a", onChange: noop, size: "icons", style })],
+  ["round", 20, (icon, style) => h(sklo.GlassButton, { iconOnly: true, "aria-label": "A", leadingIcon: icon, style })],
+  ["segment", 15, (icon, style) => h(sklo.GlassSegmentedControl, { items: [{ id: "a", label: "A", icon }], value: "a", onChange: noop, style })],
+  ["button-sm", 15, (icon, style) => h(sklo.GlassButton, { size: "sm", leadingIcon: icon, style }, "A")],
+  ["button-md", 17, (icon, style) => h(sklo.GlassButton, { leadingIcon: icon, style }, "A")],
+  ["button-lg", 19, (icon, style) => h(sklo.GlassButton, { size: "lg", leadingIcon: icon, style }, "A")],
+  ["slider", 17, (icon, style) => h(sklo.GlassSlider, { value: 0.5, onValueChange: noop, "aria-label": "A", minIcon: icon, style })],
+  ["switch", 12, (icon, style) => h(sklo.GlassSwitch, { checked: true, onCheckedChange: noop, "aria-label": "A", onIcon: icon, style })],
 ];
 
 /** [case id, expected px or null to only record, React element]. */
@@ -61,8 +61,8 @@ const cases = [];
 for (const [lib, make] of Object.entries(LIBRARIES)) {
   for (const [slot, size, render] of SLOTS) {
     cases.push([`fit/${lib}/${slot}`, size, render(make())]);
-    cases.push([`resize/${lib}/${slot}`, 22, render(make(), { "--lgw-icon-size": "22px" })]);
-    if (OWN_SIZE[lib]) cases.push([`auto/${lib}/${slot}`, OWN_SIZE[lib], render(make(), { "--lgw-icon-size": "auto" })]);
+    cases.push([`resize/${lib}/${slot}`, 22, render(make(), { "--sklo-icon-size": "22px" })]);
+    if (OWN_SIZE[lib]) cases.push([`auto/${lib}/${slot}`, OWN_SIZE[lib], render(make(), { "--sklo-icon-size": "auto" })]);
   }
 }
 const { House } = require("lucide-react");
@@ -98,9 +98,9 @@ for (const name of picked) {
     Object.fromEntries(
       [...document.querySelectorAll(".case")].map((c) => {
         const slot = c.querySelector(
-          ".lgw-tab__icon, .lgw-segment__icon, .lgw-button__icon, .lgw-slider__icon, .lgw-switch__glyph",
+          ".sklo-tab__icon, .sklo-segment__icon, .sklo-button__icon, .sklo-slider__icon, .sklo-switch__glyph",
         );
-        const el = slot?.querySelector(":scope svg, :scope .font-icon, :scope .lgw-icon");
+        const el = slot?.querySelector(":scope svg, :scope .font-icon, :scope .sklo-icon");
         if (!el) return [c.dataset.case, null];
         const r = el.getBoundingClientRect();
         return [c.dataset.case, { w: r.width, h: r.height, fontSize: getComputedStyle(el).fontSize }];

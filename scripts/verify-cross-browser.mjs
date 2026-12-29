@@ -1,4 +1,4 @@
-// The browser gate for liquid-glass-web, in Chrome (sRGB and Display-P3), WebKit and Firefox.
+// The browser gate for sklo, in Chrome (sRGB and Display-P3), WebKit and Firefox.
 //
 //  Engine:    one shared WebGL2 context, every glass surface drawn by it, 0 fps once settled.
 //  Redraw:    coming back to the tab and losing the WebGL context both bring back the same pixels.
@@ -8,7 +8,7 @@
 //  Contrast:  separate buttons each read the backdrop behind them, not their neighbour's.
 //  Options:   every optics key, bezel curve and spring option changes the glass, and undoing it restores it;
 //             the first one never freezes the page; menu text stays readable; the switch track is 28 px.
-//  Page:      a picture put behind the glass shows through it, and one with `data-lgw-ignore` doesn't.
+//  Page:      a picture put behind the glass shows through it, and one with `data-sklo-ignore` doesn't.
 //  Pages:     every component page, opened directly, is styled and runs on real glass; old URLs redirect;
 //             the scroll edge clears at the end of what scrolls under it.
 //  Settings:  with Increase Contrast and Reduce Transparency every label and icon of every component can be read,
@@ -76,7 +76,7 @@ if (unknown.length) {
 const { out, check, finish } = createReport("verify-cross-browser");
 let srgbDock = null;
 
-const stats = (page) => page.evaluate(() => window.__lgwEngine?.stats() ?? null);
+const stats = (page) => page.evaluate(() => window.__skloEngine?.stats() ?? null);
 
 async function open(page, url, settleMs = 900) {
   await page.goto(`${baseUrl}${url}`, { waitUntil: "load" });
@@ -99,7 +99,7 @@ async function waitIdle(page, timeoutMs = 8000) {
 /** Controls in sight that are still on the CSS fallback. A search field's Cancel is out of sight until it is used. */
 const surfacesOnFrost = (page) =>
   page.evaluate(() =>
-    [...document.querySelectorAll(".lgw-glass-surface, .lgw-switch, .lgw-slider")]
+    [...document.querySelectorAll(".sklo-glass-surface, .sklo-switch, .sklo-slider")]
       .filter((el) => el.offsetWidth > 0 && getComputedStyle(el).visibility !== "hidden" && !el.dataset.glassMode?.startsWith("gl"))
       .map((el) => el.className),
   );
@@ -108,7 +108,7 @@ async function checkEngine(name, page) {
   await open(page, "/lab?backdrop=plasma&paused=1");
   const drawn = await page.evaluate(
     () =>
-      [...document.querySelectorAll("canvas.lgw-gl-canvas")].filter((c) => {
+      [...document.querySelectorAll("canvas.sklo-gl-canvas")].filter((c) => {
         const g = c.width > 0 && c.height > 0 ? c.getContext("2d") : null;
         return g?.getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v > 5);
       }).length,
@@ -130,7 +130,7 @@ async function checkEngine(name, page) {
 /** Clicks the theme toggle. The frames painted with the new page behind text still in the old colour, and the ms it took on this machine. */
 const themeSwitch = (page) =>
   page.evaluate(async () => {
-    const glass = document.querySelector(".lgw-button[data-fg]");
+    const glass = document.querySelector(".sklo-button[data-fg]");
     const before = glass.dataset.fg;
     const start = performance.now();
     let ms = 2000;
@@ -160,7 +160,7 @@ async function menuHover(page) {
   await waitIdle(page);
   const after = await shoot();
   const change = async (i) => (await diffPng(page, before[i], after[i])).meanDelta;
-  const { ratio } = await menuContrast(page, hovered.locator(".lgw-menu__item-label"));
+  const { ratio } = await menuContrast(page, hovered.locator(".sklo-menu__item-label"));
   return { hovered: await change(0), other: await change(1), ratio };
 }
 
@@ -193,7 +193,7 @@ async function menuContrast(page, part = page.locator("[role=menu]")) {
 }
 
 async function checkControls(name, page) {
-  const toggle = page.locator(".lgw-switch").first();
+  const toggle = page.locator(".sklo-switch").first();
   const before = await toggle.getAttribute("aria-checked");
   await toggle.click();
   const segment = page.getByRole("radio", { name: "Optics" });
@@ -241,7 +241,7 @@ async function checkControls(name, page) {
 
   const rings = {};
   await page.keyboard.press("Tab"); // focus moved from here on counts as keyboard focus
-  for (const selector of [".lgw-tab.is-active", ".lgw-segment.is-active", ".lgw-button--icon-only"]) {
+  for (const selector of [".sklo-tab.is-active", ".sklo-segment.is-active", ".sklo-button--icon-only"]) {
     const control = page.locator(selector).first();
     await control.focus();
     rings[selector] = await control.evaluate((el) => {
@@ -287,7 +287,7 @@ async function checkRedraw(name, page) {
       window.linked += 1;
       return linkProgram.call(this, program);
     };
-    for (const canvas of document.querySelectorAll(".lgw-gl-canvas")) {
+    for (const canvas of document.querySelectorAll(".sklo-gl-canvas")) {
       canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
     }
     document.dispatchEvent(new Event("visibilitychange"));
@@ -355,7 +355,7 @@ async function checkOptions(name, page) {
   check(name, "Undoing every option restores the same pixels (max Δ ≤ 2)", back.maxDelta <= 2, JSON.stringify(back));
 
   const track = await page.evaluate(() => {
-    const el = document.querySelector(".lgw-switch");
+    const el = document.querySelector(".sklo-switch");
     const canvas = el.querySelector("canvas");
     const box = canvas.getBoundingClientRect();
     const scale = canvas.width / box.width;
@@ -370,7 +370,7 @@ async function checkOptions(name, page) {
   for (const response of [0.2, 0.7]) {
     await set({ motion: { response } });
     settle[response] = await page.evaluate(async () => {
-      const el = document.querySelector(".lgw-switch");
+      const el = document.querySelector(".sklo-switch");
       const canvas = el.querySelector("canvas");
       const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
       const start = performance.now();
@@ -406,13 +406,13 @@ async function checkPage(name, page) {
       const image = Object.assign(new Image(), { id: "cover", src: picture.toDataURL() });
       const over = how === "ignored" ? 90 : 10;
       image.style.cssText = `position:fixed;inset:0;width:100vw;height:100vh;z-index:${over}`;
-      image.toggleAttribute("data-lgw-ignore", how === "ignored");
+      image.toggleAttribute("data-sklo-ignore", how === "ignored");
       document.body.append(image);
     }, cover);
     await page.waitForTimeout(500);
     await waitIdle(page);
     return page.evaluate(() => {
-      const canvas = document.querySelector(".lgw-button--icon-only canvas");
+      const canvas = document.querySelector(".sklo-button--icon-only canvas");
       const { width, height } = canvas;
       const [r, g] = canvas.getContext("2d").getImageData(width / 2, height / 2 - height / 6, 1, 1).data;
       return r - g;
@@ -432,12 +432,12 @@ async function checkFeed(name, page) {
   await open(page, "/lab?backdrop=feed&bench=feed", 1400);
   const inks = await page.evaluate(() =>
     Object.fromEntries(
-      [...document.querySelectorAll(".lab-dock__row--bench .lgw-button")].map((el) => [el.textContent.trim(), el.dataset.fg]),
+      [...document.querySelectorAll(".lab-dock__row--bench .sklo-button")].map((el) => [el.textContent.trim(), el.dataset.fg]),
     ),
   );
   check(name, "Buttons over the white card read dark text on their own", inks.Eight === "dark" && inks.Ten === "dark", JSON.stringify(inks));
 
-  const slider = await page.locator(".lgw-slider").first().boundingBox();
+  const slider = await page.locator(".sklo-slider").first().boundingBox();
   const y = slider.y + slider.height / 2;
   await page.mouse.move(slider.x + slider.width / 2, y);
   await page.mouse.down();
@@ -465,7 +465,7 @@ async function checkFeed(name, page) {
 async function checkHomeAndPhone(name, page) {
   await open(page, "/");
   const missing = await page.evaluate(() =>
-    [".lgw-tabbar", ".lgw-button", ".lgw-switch", ".lgw-slider"].filter((sel) => !document.querySelector(sel)),
+    [".sklo-tabbar", ".sklo-button", ".sklo-switch", ".sklo-slider"].filter((sel) => !document.querySelector(sel)),
   );
   const frost = await surfacesOnFrost(page);
   const idle = await waitIdle(page);
@@ -488,21 +488,21 @@ async function checkHomeAndPhone(name, page) {
   );
 
   // Its own switch pinned, transitions off: only CSS hears of the system's theme.
-  await page.evaluate(() => localStorage.setItem("lgw-theme", document.documentElement.dataset.theme));
+  await page.evaluate(() => localStorage.setItem("sklo-theme", document.documentElement.dataset.theme));
   await page.addStyleTag({
     content: `* { transition: none !important }
-      body :not([class*="lgw-"]) { background: none !important }
+      body :not([class*="sklo-"]) { background: none !important }
       html, body { background: #fff !important }
       @media (prefers-color-scheme: dark) { html, body { background: #000 !important } }`,
   });
-  const ink = () => page.evaluate(() => document.querySelector(".lgw-button[data-fg]").dataset.fg);
+  const ink = () => page.evaluate(() => document.querySelector(".sklo-button[data-fg]").dataset.fg);
   const inks = [];
   for (const colorScheme of ["light", "dark", "light"]) {
     await page.emulateMedia({ colorScheme });
     await page.waitForTimeout(600);
     inks.push(await ink());
   }
-  await page.evaluate(() => localStorage.removeItem("lgw-theme"));
+  await page.evaluate(() => localStorage.removeItem("sklo-theme"));
   check(name, "Glass follows a system theme that only CSS hears of", inks.join() === "dark,light,dark", inks.join());
 
   const overflow = {};
@@ -513,7 +513,7 @@ async function checkHomeAndPhone(name, page) {
     await open(page, url, 400);
     overflow[url] = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     cut.push(...(await page.evaluate(() =>
-      [...document.querySelectorAll(".lgw-tab__label, .lgw-segment__label")].flatMap((label) => {
+      [...document.querySelectorAll(".sklo-tab__label, .sklo-segment__label")].flatMap((label) => {
         const text = document.createRange();
         text.selectNodeContents(label);
         const [room, needs] = [label.clientWidth, text.getBoundingClientRect().width];
@@ -549,11 +549,11 @@ async function checkSidebars(name, page) {
     await page.setViewportSize({ width: 390, height: 760 });
     await open(page, url, 200);
     await page.locator(".docs-glass-nav__toggle").click();
-    await page.locator(".lgw-sidebar__item").first().waitFor();
-    const phone = await read(".lgw-sidebar__item");
+    await page.locator(".sklo-sidebar__item").first().waitFor();
+    const phone = await read(".sklo-sidebar__item");
     // Closing it goes one step back in the history, which would stop the next page from loading.
     await page.keyboard.press("Escape");
-    await page.waitForFunction(() => !history.state?.lgwPanel);
+    await page.waitForFunction(() => !history.state?.skloPanel);
     await page.setViewportSize({ width: 1280, height: 760 });
     await open(page, url, 200);
     const wide = await read(".docs-sidebar a");
@@ -578,7 +578,7 @@ async function checkOneGlass(name, page) {
     content: `.component-workbench__frame { position: fixed !important; inset: 0 !important; height: auto !important; z-index: 60 !important; background: #000 !important }
       .material-bench__grid { background: var(--behind) !important }`,
   });
-  const trigger = page.locator(".component-workbench__frame .lgw-menu__trigger");
+  const trigger = page.locator(".component-workbench__frame .sklo-menu__trigger");
   const compare = async (behind) => {
     await page.evaluate((value) => document.documentElement.style.setProperty("--behind", value), behind);
     await page.waitForTimeout(500);
@@ -619,17 +619,17 @@ async function checkSameGlass(name, page) {
     behind.id = "behind";
     behind.style.cssText = "position: fixed; inset: 0; z-index: 1; background: #0d1117";
     document.querySelector(".lab-dock").before(behind);
-    for (const part of document.querySelectorAll(".lab-dock .lgw-tab > *, .lab-dock .lgw-segment > *")) part.style.opacity = "0";
+    for (const part of document.querySelectorAll(".lab-dock .sklo-tab > *, .lab-dock .sklo-segment > *")) part.style.opacity = "0";
   });
   await page.addStyleTag({
-    content: ".lab-dock .lgw-button > :not(canvas), [role=menu] > * { opacity: 0 !important } .lab-dock .lgw-button { color: transparent !important; text-shadow: none !important }",
+    content: ".lab-dock .sklo-button > :not(canvas), [role=menu] > * { opacity: 0 !important } .lab-dock .sklo-button { color: transparent !important; text-shadow: none !important }",
   });
   const dock = page.locator(".lab-dock");
   // Clear of the lens at both ends, and of the pill on the first tab.
   const parts = {
-    button: [dock.locator(".lgw-menu__trigger"), 18, 18],
-    tabs: [dock.locator(".lgw-tabbar"), 180, 26],
-    segments: [dock.locator(".lgw-segmented"), 110, 20],
+    button: [dock.locator(".sklo-menu__trigger"), 18, 18],
+    tabs: [dock.locator(".sklo-tabbar"), 180, 26],
+    segments: [dock.locator(".sklo-segmented"), 110, 20],
     menu: [page.locator("[role=menu]"), 40, 40],
   };
   const compare = async (behind) => {
@@ -693,7 +693,7 @@ async function checkNoBlur(name, context) {
     port1.onmessage = () => {
       for (const element of document.querySelectorAll("body *")) {
         // An edge is a blur by design, and DialKit isn't ours.
-        if (element.closest(".lgw-scroll-edge, [class*=dialkit]")) continue;
+        if (element.closest(".sklo-scroll-edge, [class*=dialkit]")) continue;
         const style = getComputedStyle(element);
         const filter = style.backdropFilter ?? style.webkitBackdropFilter ?? "none";
         if (!filter.includes("blur") || style.visibility === "hidden" || !element.getClientRects().length) continue;
@@ -707,7 +707,7 @@ async function checkNoBlur(name, context) {
   const seen = {};
   for (const path of ["/", "/lab?backdrop=ribbon&paused=1"]) {
     await open(page, path, 200);
-    const trigger = page.locator(".lab-dock .lgw-menu__trigger");
+    const trigger = page.locator(".lab-dock .sklo-menu__trigger");
     if (await trigger.count()) {
       await trigger.click();
       await page.waitForSelector('[role=menu][data-glass-mode="gl"]');
@@ -746,7 +746,7 @@ async function checkComponentPages(name, page) {
       const shown = async (top) => {
         scroller.scrollTop = top;
         await new Promise((resolve) => setTimeout(resolve, 300));
-        return Number(frame.querySelector(".lgw-scroll-edge").style.getPropertyValue("--lgw-edge-opacity"));
+        return Number(frame.querySelector(".sklo-scroll-edge").style.getPropertyValue("--sklo-edge-opacity"));
       };
       return { start: await shown(0), end: await shown(scroller.scrollHeight) };
     });

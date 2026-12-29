@@ -6,15 +6,15 @@ import { PANEL_DOCS } from "./panelDocs";
 export type PackageManagerId = "npm" | "pnpm" | "yarn" | "bun";
 
 export const INSTALL_COMMANDS: Record<PackageManagerId, string> = {
-  npm: "npm install @pavlonekrasov/liquid-glass-web",
-  pnpm: "pnpm add @pavlonekrasov/liquid-glass-web",
-  yarn: "yarn add @pavlonekrasov/liquid-glass-web",
-  bun: "bun add @pavlonekrasov/liquid-glass-web",
+  npm: "npm install sklo",
+  pnpm: "pnpm add sklo",
+  yarn: "yarn add sklo",
+  bun: "bun add sklo",
 };
 
-export const AGENT_SKILL_CMD = "npx skills add pavlonekrasov/liquid-glass-web";
+export const AGENT_SKILL_CMD = "npx skills add pavlonekrasov/sklo";
 
-export const LAYOUT_SNIPPET = `import "@pavlonekrasov/liquid-glass-web/styles.css";
+export const LAYOUT_SNIPPET = `import "sklo/styles.css";
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -28,7 +28,7 @@ export const CORE_SNIPPET = `import {
   AnalyticalSpring,
   AnalyticalSpringSpec,
   resolveGlassConfig,
-} from "@pavlonekrasov/liquid-glass-web/core";
+} from "sklo/core";
 
 // Nothing in here touches the DOM, so it runs in Node, workers and Server Components.
 const material = resolveGlassConfig({ variant: "clear", refraction: 0.8 });
@@ -44,8 +44,8 @@ export function buildQuickStartSnippet(variant: string): { code: string; highlig
   const tuned = variant !== "regular";
   const lines = [
     `import { useState } from "react";`,
-    `import { GlassButton, GlassTabBar } from "@pavlonekrasov/liquid-glass-web";`,
-    `import "@pavlonekrasov/liquid-glass-web/styles.css";`,
+    `import { GlassButton, GlassTabBar } from "sklo";`,
+    `import "sklo/styles.css";`,
     ``,
     `const tabs = [`,
     `  { id: "home", label: "Home" },`,
@@ -152,12 +152,12 @@ const CONTROL_DOCS: readonly ComponentDocSpec[] = [
     ],
     notes: [
       "Accepts all standard HTML button attributes, including type, onClick, and aria-pressed.",
-      "Set --lgw-accent on the page to change the color of prominent buttons. Their labels are white, so pick one that is dark enough.",
+      "Set --sklo-accent on the page to change the color of prominent buttons. Their labels are white, so pick one that is dark enough.",
     ],
     example: `"use client";
 
-import { GlassButton } from "@pavlonekrasov/liquid-glass-web";
-import "@pavlonekrasov/liquid-glass-web/styles.css";
+import { GlassButton } from "sklo";
+import "sklo/styles.css";
 
 export function ActionButton() {
   return <GlassButton onClick={() => console.log("Clicked")}>Save changes</GlassButton>;
@@ -228,8 +228,8 @@ export function ActionButton() {
     ],
     example: `"use client";
 
-import { GlassMenu } from "@pavlonekrasov/liquid-glass-web";
-import "@pavlonekrasov/liquid-glass-web/styles.css";
+import { GlassMenu } from "sklo";
+import "sklo/styles.css";
 
 export function MoreMenu() {
   return (
@@ -291,8 +291,8 @@ export function MoreMenu() {
     example: `"use client";
 
 import { useState } from "react";
-import { GlassSegmentedControl, type GlassSegmentItem } from "@pavlonekrasov/liquid-glass-web";
-import "@pavlonekrasov/liquid-glass-web/styles.css";
+import { GlassSegmentedControl, type GlassSegmentItem } from "sklo";
+import "sklo/styles.css";
 
 const ranges: readonly GlassSegmentItem[] = [
   { id: "day", label: "Day" },
@@ -370,8 +370,8 @@ export function RangePicker() {
     example: `"use client";
 
 import { useState } from "react";
-import { GlassSlider } from "@pavlonekrasov/liquid-glass-web";
-import "@pavlonekrasov/liquid-glass-web/styles.css";
+import { GlassSlider } from "sklo";
+import "sklo/styles.css";
 
 export function LevelSlider() {
   const [level, setLevel] = useState(0.64);
@@ -430,8 +430,8 @@ export function LevelSlider() {
     example: `"use client";
 
 import { useState } from "react";
-import { GlassSwitch } from "@pavlonekrasov/liquid-glass-web";
-import "@pavlonekrasov/liquid-glass-web/styles.css";
+import { GlassSwitch } from "sklo";
+import "sklo/styles.css";
 
 export function FeatureSwitch() {
   const [enabled, setEnabled] = useState(true);
@@ -505,9 +505,9 @@ export function FeatureSwitch() {
     example: `"use client";
 
 import { useState } from "react";
-import { GlassTabBar, type GlassTabItem } from "@pavlonekrasov/liquid-glass-web";
+import { GlassTabBar, type GlassTabItem } from "sklo";
 import { Heart, House, Layers, Search } from "lucide-react";
-import "@pavlonekrasov/liquid-glass-web/styles.css";
+import "sklo/styles.css";
 
 const tabs: readonly GlassTabItem[] = [
   { id: "home", label: "Home", icon: <House /> },
@@ -567,8 +567,8 @@ export function MainTabs() {
     ],
     example: `"use client";
 
-import { GlassScrollEdge } from "@pavlonekrasov/liquid-glass-web";
-import "@pavlonekrasov/liquid-glass-web/styles.css";
+import { GlassScrollEdge } from "sklo";
+import "sklo/styles.css";
 
 export function PageScrollEdge() {
   return <GlassScrollEdge position="bottom" tintColor="var(--bg, #faf8f4)" />;
@@ -709,7 +709,7 @@ export const AI_ENDPOINTS = [
 ] as const;
 
 export const AI_STARTER_PROMPT = `Add a floating Liquid Glass tab bar and action button for this app's main navigation.
-Read ${SITE_URL}/llms.txt first, install @pavlonekrasov/liquid-glass-web, import @pavlonekrasov/liquid-glass-web/styles.css once at the root, use the app's own routes and icons, and do not fake glass with backdrop-filter.`;
+Read ${SITE_URL}/llms.txt first, install sklo, import sklo/styles.css once at the root, use the app's own routes and icons, and do not fake glass with backdrop-filter.`;
 
 function renderPropsMarkdown(rows: readonly PropRow[]): string[] {
   return [
@@ -753,7 +753,7 @@ export function buildAiMarkdown(): string {
   return [
     `# For AI agents`,
     ``,
-    `> Machine-readable docs, an Agent Skill, and live-tuned prompt exports for \`@pavlonekrasov/liquid-glass-web\`.`,
+    `> Machine-readable docs, an Agent Skill, and live-tuned prompt exports for \`sklo\`.`,
     ``,
     `## Endpoints`,
     ``,
@@ -786,7 +786,7 @@ export function buildAiMarkdown(): string {
 
 export function buildLlmsTxt(): string {
   return [
-    `# liquid-glass-web`,
+    `# sklo`,
     ``,
     `> Apple's Liquid Glass material engine for the web: React controls drawn by one WebGL2 context that refract and light whatever is behind them, move like native iOS controls, keep text legible at 4.5:1 WCAG AA, and work across Chrome, Edge, Safari, Firefox, and iOS 16+.`,
     ``,
@@ -807,12 +807,12 @@ export function buildLlmsTxt(): string {
     ``,
     `## Rules for AI agents`,
     ``,
-    `1. Install \`@pavlonekrasov/liquid-glass-web\` (React 18+ only, zero extra dependencies). Never imitate refraction with \`backdrop-filter: blur()\`, custom CSS boxes, or hand-written shaders.`,
-    `2. Import \`@pavlonekrasov/liquid-glass-web/styles.css\` once at the root. Never copy or edit it. Mark component files with \`"use client"\` in the Next.js App Router.`,
+    `1. Install \`sklo\` (React 18+ only, zero extra dependencies). Never imitate refraction with \`backdrop-filter: blur()\`, custom CSS boxes, or hand-written shaders.`,
+    `2. Import \`sklo/styles.css\` once at the root. Never copy or edit it. Mark component files with \`"use client"\` in the Next.js App Router.`,
     `3. No provider or wrapper exists: place controls directly in the app's layout and spread one shared \`GlassMaterialProps\` object across them.`,
     `4. Reserve glass for the functional control layer (navigation bars, toolbars, menus, popovers, alerts, key floating buttons, switches, sliders). Keep backgrounds, cards, lists, and articles solid, and never stack glass on glass.`,
     `5. Replace placeholder labels, items, icons, and routes from examples with the app's own.`,
-    `6. Center floating controls with \`left: 50%\`, \`translate: -50% 0\` (not \`transform\`), and \`width: max-content\`, pinned above \`GlassScrollEdge\` (\`z-index: 45\`). Put \`data-lgw-ignore\` on your own overlays above glass (toasts, drawers).`,
+    `6. Center floating controls with \`left: 50%\`, \`translate: -50% 0\` (not \`transform\`), and \`width: max-content\`, pinned above \`GlassScrollEdge\` (\`z-index: 45\`). Put \`data-sklo-ignore\` on your own overlays above glass (toasts, drawers).`,
     ``,
     `## Pages`,
     ``,
@@ -847,7 +847,7 @@ export function buildLlmsFullTxt(): string {
     ``,
     `## Icons`,
     ``,
-    `Pass icons from any library (Lucide, Phosphor, Heroicons, Tabler, or inline \`<svg>\`) with no size prop: each slot sizes its \`<svg>\` automatically (17 px in tabs, menus, and sliders; 15 px in segmented controls and small buttons; 19 px in large buttons; 20 px in icon-only buttons and icon-only tabs; 12 px in switches). Override with \`--lgw-icon-size\` (or \`auto\`). For serializable markup, pass a \`GlassIconDescriptor\` (\`{ kind: "svg" | "path" | "mask", ... }\`).`,
+    `Pass icons from any library (Lucide, Phosphor, Heroicons, Tabler, or inline \`<svg>\`) with no size prop: each slot sizes its \`<svg>\` automatically (17 px in tabs, menus, and sliders; 15 px in segmented controls and small buttons; 19 px in large buttons; 20 px in icon-only buttons and icon-only tabs; 12 px in switches). Override with \`--sklo-icon-size\` (or \`auto\`). For serializable markup, pass a \`GlassIconDescriptor\` (\`{ kind: "svg" | "path" | "mask", ... }\`).`,
     ``,
     `## Shared Material Props`,
     ``,
@@ -861,7 +861,7 @@ export function buildLlmsFullTxt(): string {
     ``,
     `Call \`acquireProMotion120Hz()\` inside an effect on iOS/iPadOS. It returns a cleanup function, runs only while glass moves or scrolls, and stays off under \`prefers-reduced-motion: reduce\`.`,
     ``,
-    `## Pure Core Entrypoint (\`@pavlonekrasov/liquid-glass-web/core\`)`,
+    `## Pure Core Entrypoint (\`sklo/core\`)`,
     ``,
     "```ts",
     CORE_SNIPPET,
