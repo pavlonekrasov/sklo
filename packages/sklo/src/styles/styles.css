@@ -369,6 +369,18 @@
   color: var(--sklo-destructive);
 }
 
+/* Choices lie side by side, and those that weigh the same have to look the same, whatever part of the page
+   is behind each of them. So their fill lets through as little of it as the red one, or less. */
+:is(.sklo-alert, .sklo-action-sheet).sklo-glass-surface[data-fg="dark"] {
+  --sklo-fill: rgb(232 232 233 / 0.86);
+  --sklo-fill-more: rgb(215 215 217 / 0.92);
+}
+
+:is(.sklo-alert, .sklo-action-sheet).sklo-glass-surface[data-fg="light"] {
+  --sklo-fill: rgb(76 78 86 / 0.88);
+  --sklo-fill-more: rgb(94 96 104 / 0.92);
+}
+
 /* The most important button of a view. On glass it is solid; its own glass has the colour too. */
 .sklo-button--flat.sklo-button--prominent,
 .sklo-glass-surface.sklo-button--prominent:not([data-glass-mode^="gl"]) {

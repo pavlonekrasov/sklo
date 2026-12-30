@@ -11,6 +11,7 @@
 import { createReport, engines } from "./lib/browsers.mjs";
 import { HARD_PAGES, PHONE, film, focused, gone, idle, landing, leap, log, isPoured, looks, openBench, rest, runParts, settingCases, sideBySide, slow, tapBeside } from "./lib/bench.mjs";
 import { contrastOf } from "./lib/contrast.mjs";
+import { apart } from "./lib/pixels.mjs";
 
 const names = process.argv.slice(2).length ? process.argv.slice(2) : ["chrome-srgb", "webkit", "firefox"];
 const { check, finish } = createReport("verify-panels");
@@ -545,6 +546,32 @@ async function settings(engine, browser) {
   await close();
 }
 
+/** Two buttons that weigh the same look the same, though the page is not the same behind both of them. */
+async function even(engine, browser) {
+  await sideBySide(browser, [["light", "white", "rgb(236 214 160)"], ["dark", "black", "rgb(70 74 110)"]], async ([colorScheme, backdrop, band]) => {
+    const { page, close } = await open(browser, `backdrop=${backdrop}`, { colorScheme });
+    await page.locator("#ask").click();
+    await page.waitForSelector(`${ASK}[data-glass-mode="gl"]`);
+    await rest(page, ASK);
+    const [save, cancel] = await Promise.all(["Save draft", "Cancel"].map((name) => page.locator(`${ASK} button:has-text("${name}")`).boundingBox()));
+    await page.evaluate(([css, top, height]) => {
+      const plain = Object.assign(document.createElement("div"), { style: `position: fixed; inset: 0; background: ${css}` });
+      const other = Object.assign(document.createElement("div"), { style: `position: absolute; left: 0; right: 0; top: ${top}px; height: ${height}px; background: ${css[1]}` });
+      plain.style.background = css[0];
+      plain.append(other);
+      document.querySelector(".bench__page").append(plain);
+    }, [[backdrop, band], cancel.y - 6, cancel.height + 60]);
+    await page.mouse.move(5, 5);
+    await page.waitForTimeout(500 * slow);
+    await idle(page);
+    const end = (at) => page.screenshot({ clip: { x: Math.round(at.x) + 16, y: Math.round(at.y + at.height / 2) - 11, width: 20, height: 22 } });
+    const by = await apart(page, await end(save), await end(cancel));
+    check(engine, `Action sheet, ${colorScheme}: equal buttons have the same colour, whatever is behind them (≤ 12)`, by.by <= 12, JSON.stringify(by));
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/even-${engine}-${colorScheme}.png` });
+    await close();
+  });
+}
+
 async function leaks(engine, browser) {
   const { page, errors, close } = await open(browser, "", HAND);
   const counted = () => page.evaluate(() => ({ nodes: document.querySelectorAll("*").length, layers: window.__skloEngine.stats().layers }));
@@ -574,5 +601,5 @@ async function leaks(engine, browser) {
   await close();
 }
 
-const parts = { sheet, turned, scrolling, kept, wide, tabKey, ask, reads, narrow, settings, leaks };
+const parts = { sheet, turned, scrolling, kept, wide, tabKey, ask, even, reads, narrow, settings, leaks };
 await runParts(parts, { engines, names, check, finish });
