@@ -34,7 +34,7 @@ The package has three entries: the components, `./core` for the math alone, and 
 - **`tabFold.ts` and `pages.ts`**: when a tab bar folds as the page scrolls, and what is left of it, and which dots of a long row show and how large they are.
 - **`stepper.ts` and `typeAhead.ts`**: steps that stay exact and come faster while a button is held, and the option that somebody means who types its first letters.
 - **`gesture.ts`**: how fast a finger moved when it let go, and how far that carries (Apple's projection from *Designing Fluid Interfaces*).
-- **`legibility.ts`**: picks light or dark text and the least scrim that holds a contrast of 4.5:1. It changes its mind after 220 ms, so text doesn't flicker while the page scrolls.
+- **`legibility.ts`**: picks light or dark text and the least scrim that holds a contrast of 4.5:1. It changes its mind after 220 ms, so text doesn't flicker while the page scrolls. Dark glass gives off light, so where a control asks for more contrast than usual, light text is held to what the shader draws and not to the page behind it.
 
 ## The engine (`engine/`)
 

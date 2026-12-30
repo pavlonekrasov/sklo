@@ -23,6 +23,8 @@ interface MeteredLook {
   readonly baseTintAlpha: number;
   readonly tone?: GlassTone;
   readonly contrast?: number;
+  readonly glass?: "regular" | "clear";
+  readonly dim?: number;
   /** The glass is on its way to there, so neither the answer nor the ink can wait until it has arrived. */
   readonly isAhead?: boolean;
 }
@@ -286,7 +288,7 @@ export class GpuLegibilityMeter {
     pixels: Uint8Array,
     seen: { readonly scene: number; readonly theme: number; readonly view: string },
     nowMs: number,
-    { baseTintAlpha, tone, contrast, isAhead }: MeteredLook,
+    { baseTintAlpha, tone, contrast, glass, dim, isAhead }: MeteredLook,
   ): AdaptiveLegibilityResult {
     const changed = tracker.scene !== seen.scene;
     const samples: SRGB[] = [];
@@ -299,6 +301,8 @@ export class GpuLegibilityMeter {
     const solved = solveAdaptiveLegibility(samples, {
       baseTintAlpha,
       contrast,
+      glass,
+      dim,
       previousPolarity: tracker.state.committed ?? undefined,
     });
     const { state } = stabilizePolarity(
@@ -319,7 +323,7 @@ export class GpuLegibilityMeter {
     const result =
       committed === solved.polarity
         ? solved
-        : solveAdaptiveLegibility(samples, { baseTintAlpha, contrast, forcedPolarity: committed });
+        : solveAdaptiveLegibility(samples, { baseTintAlpha, contrast, glass, dim, forcedPolarity: committed });
 
     tracker.lastResult = result;
     return result;

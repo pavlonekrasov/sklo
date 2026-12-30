@@ -52,12 +52,13 @@ test("the scrim under fills turns with the ink, and not in one frame", () => {
 test("at rest the scrim is what was asked for, to the last digit", () => {
   const { page, frame } = ink({ contrast: 7 });
   const { frame: plain } = ink({});
-  for (const now of [DARK_PAGE, LIGHT_PAGE]) {
+  // Under light text what the glass does by itself has been counted already, and under dark text it is taken off.
+  for (const [now, own] of [[DARK_PAGE, 0], [LIGHT_PAGE, 0.06]]) {
     page.now = now;
     for (let i = 0; i < 200; i++) frame();
     const [r, g, b, a] = frame();
     assert.deepEqual([r, g, b].map((v) => Math.round(v * 255)), now.scrimRgb);
-    assert.ok(Math.abs(a - (now.scrimAlpha - 0.06)) < 1e-9);
+    assert.ok(Math.abs(a - (now.scrimAlpha - own)) < 1e-9);
   }
   assert.equal(plain()[3], 0.42, "other glass has its old limit");
 });

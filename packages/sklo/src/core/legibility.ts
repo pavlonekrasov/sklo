@@ -23,6 +23,13 @@ export interface AdaptiveLegibilityOptions {
   readonly forcedPolarity?: LegibilityPolarity;
   /** The lowest contrast ratio to hold (default 5): more where text is faint, or lies on a fill. */
   readonly contrast?: number;
+  /**
+   * The glass over the page. With it, light text is held to what the shader draws there, and `scrimAlpha` is all of the
+   * scrim that takes. Without it the page counts as darkened by the tint, though dark glass gives off light of its own.
+   */
+  readonly glass?: "regular" | "clear";
+  /** How much darker the page is than it was (0..1), if that comes from black that lies over the glass as well. */
+  readonly dim?: number;
 }
 
 export interface AdaptiveLegibilityResult {
@@ -52,6 +59,15 @@ function blendOver(fg: SRGB, bg: SRGB, alpha: number): SRGB {
   const a = clamp01(alpha);
   const inv = 1 - a;
   return [fg[0] * a + bg[0] * inv, fg[1] * a + bg[1] * inv, fg[2] * a + bg[2] * inv];
+}
+
+/** What dark glass makes of a colour of the page: `regularGlass` and `clearGlass` of the shaders, and black over both. */
+function throughDarkGlass(page: SRGB, glass: "regular" | "clear", dim: number): SRGB {
+  const lit = 1 - dim;
+  const y = (0.2126 * page[0] + 0.7152 * page[1] + 0.0722 * page[2]) / (255 * lit);
+  const [base, vivid] = glass === "clear" ? [0.1255 + 0.953 * y, 0.953 * 1.115] : [0.1255 + y * (0.961 - 0.361 * y), 1.07];
+  const channel = (c: number) => 255 * lit * clamp01(base + vivid * (c / (255 * lit) - y));
+  return [channel(page[0]), channel(page[1]), channel(page[2])];
 }
 
 /** The lowest contrast ratio of text over `samples` with the tint of `scrimRgb` and a scrim over it. */
@@ -143,8 +159,11 @@ export function solveAdaptiveLegibility(
         ? FLIP_TO_LIGHT_INK_LUM
         : INITIAL_POLARITY_LUM;
   const polarity = forcedPolarity ?? (luminance >= darkFrom ? "dark" : "light");
-  const { baseTintAlpha = 0.18, contrast = TARGET_CONTRAST } = options;
-  const { scrimRgb, scrimAlpha, worstContrast } = solveScrim(polarity, seen, clamp01(baseTintAlpha), contrast);
+  const { baseTintAlpha = 0.18, contrast = TARGET_CONTRAST, glass, dim = 0 } = options;
+  const { scrimRgb, scrimAlpha, worstContrast } =
+    glass && polarity === "light"
+      ? solveScrim(polarity, seen.map((page) => throughDarkGlass(page, glass, Math.min(dim, 0.95))), 0, contrast)
+      : solveScrim(polarity, seen, clamp01(baseTintAlpha), contrast);
   return {
     polarity,
     scrimRgb,

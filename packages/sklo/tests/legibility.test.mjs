@@ -6,6 +6,7 @@ import {
   solveAdaptiveLegibility,
   stabilizePolarity,
 } from "../src/core/index.ts";
+import { relativeLuminance } from "../src/core/color.ts";
 
 test("scroll-adaptive legibility guarantees >= 4.5:1 WCAG AA across dark, light, coral, gold, and checkerboard scenes", () => {
   const scenes = [
@@ -109,4 +110,44 @@ test("glass with fills and faint text on it asks for more contrast, and gets it"
     assert.equal(more.polarity, usual.polarity, "it is the same text, on more of a scrim");
     assert.ok(more.scrimAlpha >= usual.scrimAlpha);
   }
+});
+
+test("glass that asks for a contrast gets it under light text from what the shader draws, not from a guess", async () => {
+  const { GLSL_PANE } = await import("../src/shaders/pane.ts");
+  assert.match(GLSL_PANE, /VEIL = 0\.1255;[^]*vec3\(VEIL, 0\.961, -0\.361\), dark\)[^]*mix\(0\.95, 1\.07, dark\)[^]*VEIL \+ 0\.953 \* mix\(vec3\(luma\(c\)\), c, 1\.115\)/);
+  /** Dark glass over one colour of the page, as the shader has it, with a scrim over that. */
+  const drawn = (page, glass, { scrimRgb, scrimAlpha }) => {
+    const c = page.map((v) => v / 255);
+    const y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    return c.map((v, i) => {
+      const seen = glass === "clear" ? 0.1255 + 0.953 * (y + 1.115 * (v - y)) : 0.1255 + y * (0.961 - 0.361 * y) + 1.07 * (v - y);
+      return 255 * Math.min(1, Math.max(0, seen)) * (1 - scrimAlpha) + scrimRgb[i] * scrimAlpha;
+    });
+  };
+  // Behind the menu of /lab/choices?backdrop=ribbon, where white was down to 4.0:1 and the red row to 3.5:1.
+  const pages = [[147, 78, 43], [125, 66, 55], [96, 218, 148], [253, 191, 60], [1, 178, 211], [32, 20, 88]];
+  for (const glass of ["regular", "clear"]) {
+    for (const page of pages) {
+      const solved = solveAdaptiveLegibility([page], { contrast: 7.2, baseTintAlpha: glass === "clear" ? 0.08 : 0.24, forcedPolarity: "light", glass });
+      const white = 1.05 / (relativeLuminance(drawn(page, glass, solved)) + 0.05);
+      assert.ok(white >= 7.19, `${glass} over ${page}: ${white.toFixed(2)}`);
+    }
+  }
+  // A modal panel dims the page, and the engine draws that over its glass. So it needs less of a scrim, and gets no more.
+  const dim = 0.3;
+  const dimmed = pages.map((page) => page.map((v) => v * (1 - dim)));
+  for (const glass of ["regular", "clear"]) {
+    dimmed.forEach((page, i) => {
+      const solved = solveAdaptiveLegibility([page], { contrast: 7.2, forcedPolarity: "light", glass, dim });
+      const seen = drawn(pages[i], glass, { scrimRgb: [0, 0, 0], scrimAlpha: dim });
+      const under = seen.map((v, c) => v * (1 - solved.scrimAlpha) + solved.scrimRgb[c] * solved.scrimAlpha);
+      const white = 1.05 / (relativeLuminance(under) + 0.05);
+      assert.ok(white >= 7.19 && (solved.scrimAlpha === 0 || white < 7.6), `${glass} over ${pages[i]}, dimmed: ${white.toFixed(2)}`);
+    });
+  }
+  // A dark page needs no more than the glass itself, and dark text gets what it always got.
+  assert.equal(solveAdaptiveLegibility([[14, 18, 28]], { contrast: 7.2, glass: "regular" }).scrimAlpha, 0);
+  const bright = [[250, 250, 252], [206, 196, 210], [237, 178, 213]];
+  const asked = { contrast: 7.2, baseTintAlpha: 0.24 };
+  assert.deepEqual(solveAdaptiveLegibility(bright, { ...asked, glass: "regular" }), solveAdaptiveLegibility(bright, asked));
 });

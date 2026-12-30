@@ -255,8 +255,11 @@ export class AdaptiveInk {
       this.turn(foreground);
       return NO_SCRIM;
     }
+    const kind = glass?.variant === "clear" ? "clear" : "regular";
     const reading = frame.legibility.sample(this.tracker, page, goal ?? rect, frame.now, {
-      baseTintAlpha: OWN_TINT[glass?.variant === "clear" ? "clear" : "regular"],
+      baseTintAlpha: OWN_TINT[kind],
+      glass: contrast ? kind : undefined,
+      dim,
       tone: dim > 0 ? dimmed(look.tone, dim) : look.styled ? look.tone : undefined,
       contrast,
       isAhead: goal !== null,
@@ -265,7 +268,7 @@ export class AdaptiveInk {
     if (!reading) return this.waiting ? null : NO_SCRIM;
     this.turn(reading.polarity, this.tracker.cut);
     this.tell(reading.polarity);
-    const alpha = reading.scrimAlpha - BUILT_IN_SCRIM;
+    const alpha = reading.scrimAlpha - (contrast && reading.polarity === "light" ? 0 : BUILT_IN_SCRIM);
     const [r, g, b] = reading.scrimRgb;
     const most = contrast ? MAX_SCRIM_UNDER_FILLS : MAX_SCRIM;
     const scrim: RgbaTuple = alpha <= 0.005 ? NO_SCRIM : [r / 255, g / 255, b / 255, Math.min(most, alpha)];
