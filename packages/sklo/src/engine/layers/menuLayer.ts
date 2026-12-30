@@ -7,7 +7,7 @@ import { parseCssColor } from "../../core/cssColor.ts";
 import { NEUTRAL_LOOK, type GlassLook } from "../../core/look.ts";
 import { radiusToSigma, touchLightGain } from "../../core/material.ts";
 import { RowMark, type MarkedRow } from "../../core/mark.ts";
-import { clamp, clamp01 } from "../../core/math.ts";
+import { clamp, clamp01, lerp } from "../../core/math.ts";
 import type { RgbaTuple } from "../../core/squircle.ts";
 import { FRAG_MENU_CONTENT } from "../../shaders/menu.ts";
 import { isReducedMotion } from "../capabilities.ts";
@@ -24,6 +24,7 @@ import { MenuJelly, MenuMorph, type MorphPose } from "./menuMotion.ts";
 import {
   AdaptiveInk,
   ControlLayer,
+  cornersOf,
   keyOf,
   MAX_DENSITY,
   over,
@@ -90,6 +91,9 @@ const PLATE_ALPHA = { light: [0.14, 0.07], dark: [0.12, 0.08] } as const;
 
 const NO_VEIL = { now: [0, 0, 0, 0], most: 0, isBlack: false } as const;
 
+/** What the panel is a drop of: the trigger, or the group of a toolbar, whose buttons have no edge of their own. */
+const sourceOf = (trigger: HTMLElement) => trigger.closest<HTMLElement>(".sklo-toolbar__group") ?? trigger;
+
 /** How the icons in `element` are turned right now: a chevron may be on its way. */
 const turnsOf = (element: HTMLElement) =>
   Array.from(element.querySelectorAll("svg"), (svg) => getComputedStyle(svg).transform).join();
@@ -145,6 +149,7 @@ export class MenuLayer extends ControlLayer<MenuLayerOptions> {
   protected readonly isAbove = true;
   private readonly ground: PanelGround | null;
   private readonly trigger: HTMLElement;
+  private readonly triggerStyle: CSSStyleDeclaration;
   private readonly morph = new MenuMorph();
   private readonly jelly = new MenuJelly();
   private readonly ink: AdaptiveInk;
@@ -180,7 +185,8 @@ export class MenuLayer extends ControlLayer<MenuLayerOptions> {
     options: MenuLayerOptions,
   ) {
     super(panel, canvas, options);
-    this.trigger = trigger;
+    this.trigger = sourceOf(trigger);
+    this.triggerStyle = getComputedStyle(this.trigger);
     this.ground = options.holds ? new PanelGround(panel, true) : null;
     this.ink = new AdaptiveInk(panel, options.foreground);
     this.morph.feel = this.jelly.feel = this.mark.feel = this.feel;
@@ -395,12 +401,14 @@ export class MenuLayer extends ControlLayer<MenuLayerOptions> {
     const give = (options.jelly ?? 1) * this.feel.elasticity;
     const shown = this.jelly.deform(pose.panel, away[0], away[1], d, give);
     const longest = Math.max(around.width, around.height) + 2 * FIELD_MARGIN * d;
-    const shape = this.outline(gl, pose, shown, Math.max(FINEST_CELL * d, longest / CELLS));
+    const corners = cornersOf(this.triggerStyle, triggerRect, d);
+    const shape = this.outline(gl, pose, shown, corners, Math.max(FINEST_CELL * d, longest / CELLS));
     const seen: MenuFrame = { pose, shown, trigger, panel, surface, shape, density: d, dark };
 
     this.drawGlass(frame, glass.programs, page, seen, scrim, look);
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    // Joined to its trigger there is only so much of this glass at every pixel, and no more of what is on it.
+    gl.blendFunc(shape.lobe ? gl.DST_ALPHA : gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     this.drawContent(frame, content, seen);
     gl.disable(gl.BLEND);
     // On its way a picture shows all that is on it.
@@ -434,19 +442,37 @@ export class MenuLayer extends ControlLayer<MenuLayerOptions> {
         delete dataset.glassRasterizing;
       }
     }
-    if (pose.triggerAlpha > 0.001 && this.label.isStale(this.trigger, density, turnsOf(this.trigger))) {
+    const labelShows = pose.triggerAlpha > 0.001 || (this.pours && pose.union > 0.001);
+    if (labelShows && this.label.isStale(this.trigger, density, turnsOf(this.trigger))) {
       this.label.paint(gl, scratch, this.trigger, density, wake);
     }
   }
 
-  private outline(gl: WebGL2RenderingContext, pose: MorphPose, shown: Box, cell: number): GlassShape {
+  private outline(
+    gl: WebGL2RenderingContext,
+    pose: MorphPose,
+    shown: Box,
+    corners: readonly [x: number, y: number],
+    cell: number,
+  ): GlassShape {
     const { grid, gridTexture: texture } = this;
-    const { radius, neck } = pose;
-    const box = this.options.glassTrigger === false ? null : pose.lobe;
-    const lobeRadius = Math.min(pose.lobe.width, pose.lobe.height) / 2;
-    const smooth = grid.update(shown, radius, box, lobeRadius, neck, cell);
+    const { radius, neck, union } = pose;
+    const box = this.pours && union > 0 ? pose.trigger : null;
+    // On a panel a button is only a fill.
+    const under = this.trigger.matches(".sklo-glass-surface") ? undefined : pose.under;
+    const smooth = grid.update(shown, radius, box, Math.min(...corners), neck, cell, pose.side);
     if (smooth) texture.upload(gl, grid);
-    return { box: shown, radius: [radius, radius], lobe: box ? { box, neck } : undefined, field: smooth ? { grid, texture } : null };
+    return {
+      box: shown,
+      radius: [radius, radius],
+      lobe: box ? { box, neck, radius: corners, union, under } : undefined,
+      field: smooth ? { grid, texture } : null,
+    };
+  }
+
+  /** A panel that only fades has none of the trigger's glass, and neither has one whose trigger isn't glass. */
+  private get pours(): boolean {
+    return this.options.glassTrigger !== false && !this.morph.fades;
   }
 
   private drawGlass(
@@ -459,8 +485,10 @@ export class MenuLayer extends ControlLayer<MenuLayerOptions> {
   ): void {
     const { options } = this;
     const { pose, shown, shape, surface, density: d, dark } = seen;
-    const whole = shape.lobe ? shown.around(shape.lobe.box) : shown;
-    const [width, height] = [whole.width / d, whole.height / d];
+    // Back in its trigger it is glass of that size.
+    const { box, union = 0 } = shape.lobe ?? { box: shown };
+    const width = Math.max(shown.width, box.width * union) / d;
+    const height = Math.max(shown.height, box.height * union) / d;
     const { x, y, amount } = this.jelly.light.sample;
     const lit = amount * pose.progress * touchLightGain(width, height);
     const piece = {
@@ -477,7 +505,7 @@ export class MenuLayer extends ControlLayer<MenuLayerOptions> {
       scrim,
       touch: [x, y, FINGER_REACH * d, lit] as const,
       clarity: pose.clarity,
-      opacity: shape.lobe ? 1 : pose.progress,
+      opacity: this.pours ? 1 : pose.progress,
     };
     drawGlass(frame, program, piece, () => frame.target(surface.width, surface.height));
   }
@@ -507,12 +535,15 @@ export class MenuLayer extends ControlLayer<MenuLayerOptions> {
       // The settled panel shows the page's own rows, which stay sharp, over the plate.
       .set("uRowsAlpha", rows.texture ? pose.rowsAlpha : 0, morphing || !morph.expanded ? 1 : 0);
 
-    // The trigger stays where it is, and shows through the glass that covers it.
+    // The trigger stays where it is, and its label is as sharp under the menu's glass as beside it. Only a panel that
+    // lies over it once open blurs it out as they part, and one that has none of its glass.
+    const isBeside = shape.lobe !== undefined && isEmpty(trigger.within(panel));
+    const over = isBeside ? 0 : 1 - (shape.lobe?.union ?? 0);
     program
       .sample("uTrigger", 1, label.texture ?? frame.blank)
       .set("uTriggerMap", trigger.left, trigger.top, 1, 1)
-      .set("uTriggerBlur", blur(pose.blur))
-      .set("uTriggerAlpha", label.texture && morphing ? pose.triggerAlpha : 0);
+      .set("uTriggerBlur", blur(pose.blur) * over)
+      .set("uTriggerAlpha", label.texture && morphing ? lerp(1, pose.triggerAlpha, over) : 0);
 
     this.placePlate(program, seen, rowsBlur, Math.min(scaleX, scaleY));
     program.draw();

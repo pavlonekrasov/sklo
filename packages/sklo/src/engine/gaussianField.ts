@@ -2,6 +2,9 @@
  * The outline of a menu while it pours out of its trigger: the union of the two boxes, blurred until
  * the neck between them is round. It is worked out on a coarse grid on the CPU, and the GPU reads it
  * from an RGBA8 texture, which every WebGL2 device can filter.
+ *
+ * A blur draws round shapes in, but the trigger draws its own edge, where that is. So only what the panel adds
+ * to it is blurred: that is never less than nothing, and the outline leaves the trigger's without a corner.
  */
 
 import { clamp01, lerp } from "../core/math.ts";
@@ -15,6 +18,8 @@ const MIN_WEIGHT = 0.002;
 const MAX_RADIUS = 16;
 /** A cell is (distance, normal). */
 const CHANNELS = 3;
+/** The texture says exactly how much the panel adds to the trigger, up to this many px. */
+export const ADDED_RANGE = 64;
 
 /** The middle and one side of a Gaussian, `sigma` in cells. */
 function halfGaussian(sigma: number): number[] {
@@ -67,6 +72,8 @@ export class GaussianField {
   generation = 0;
   /** (distance, unit normal) for each cell, row by row. */
   cells = new Float32Array(0);
+  /** How much further out the edge is than that of the trigger alone, for each cell. */
+  added = new Float32Array(0);
 
   private readonly minStep: number;
   private readonly panel = new Squircle();
@@ -81,7 +88,8 @@ export class GaussianField {
 
   /**
    * Returns false when there is nothing to smooth. A morph locks the step it started with: cells that
-   * change size from frame to frame would make the edge shimmer.
+   * change size from frame to frame would make the edge shimmer. `side` is which way the panel lies from
+   * the trigger (-1, 0 or 1 across and down): the blur adds nothing to the trigger's other side.
    */
   update(
     panel: Box,
@@ -90,6 +98,7 @@ export class GaussianField {
     triggerRadius: number,
     smoothing: number,
     lockedStep = 0,
+    side: readonly [x: number, y: number] = [0, 0],
   ): boolean {
     if (!(smoothing > 1e-6)) return false;
     const around = trigger ? panel.around(trigger) : panel;
@@ -114,6 +123,7 @@ export class GaussianField {
     this.raw = roomFor(this.raw, wide * tall * CHANNELS);
     this.between = roomFor(this.between, columns * tall * CHANNELS);
     this.cells = roomFor(this.cells, columns * rows * CHANNELS);
+    this.added = roomFor(this.added, columns * rows);
 
     this.panel.place(panel, Math.max(radius, 0.01));
     if (trigger) this.trigger.place(trigger, Math.max(triggerRadius, 0.01));
@@ -126,12 +136,17 @@ export class GaussianField {
       { lead: pad * columns, rowCells: columns, apart: columns },
       kernel,
     );
+    if (trigger) this.addToTrigger(trigger, side, pad, wide);
+    else this.added.fill(0);
     this.finish();
     this.generation += 1;
     return true;
   }
 
-  /** The two boxes joined where they are within `spacing` of each other; 0 leaves the trigger out. */
+  /**
+   * The panel alone, or, with a `spacing`, what it adds to the trigger: the two boxes joined where they are
+   * within that of each other, less the trigger.
+   */
   private fill(columns: number, rows: number, pad: number, spacing: number): void {
     const { raw, panel, trigger, step } = this;
     let out = 0;
@@ -142,13 +157,39 @@ export class GaussianField {
         let { distance, nx, ny } = panel.sampleAt(x, y);
         if (spacing > 0) {
           const [share, neck] = meet(panel, trigger.sampleAt(x, y), spacing);
-          distance = lerp(distance, trigger.distance, share) - neck;
-          nx = lerp(nx, trigger.nx, share);
-          ny = lerp(ny, trigger.ny, share);
+          distance = (1 - share) * (distance - trigger.distance) - neck;
+          nx = (1 - share) * (nx - trigger.nx);
+          ny = (1 - share) * (ny - trigger.ny);
         }
         raw[out++] = distance;
         raw[out++] = nx;
         raw[out++] = ny;
+      }
+    }
+  }
+
+  /** Puts the trigger back under what has been blurred. */
+  private addToTrigger(box: Box, [sideX, sideY]: readonly [number, number], pad: number, rawColumns: number): void {
+    const { raw, cells, added, trigger, step, width, height } = this;
+    // From nothing at the trigger's far edge to all of it at its middle.
+    const eased = (side: number, off: number, half: number) => {
+      const t = side ? clamp01(1 + (side * off) / Math.max(half, 1)) : 1;
+      return t * t * (3 - 2 * t);
+    };
+    for (let row = 0; row < height; row++) {
+      const y = this.originY + row * step;
+      const down = eased(sideY, y - box.y, box.height / 2);
+      for (let column = 0; column < width; column++) {
+        const x = this.originX + column * step;
+        const share = down * eased(sideX, x - box.x, box.width / 2);
+        const cell = row * width + column;
+        const at = cell * CHANNELS;
+        const from = ((row + pad) * rawColumns + column + pad) * CHANNELS;
+        trigger.sampleAt(x, y);
+        added[cell] = lerp(raw[from], cells[at], share);
+        cells[at] = trigger.distance + added[cell];
+        cells[at + 1] = trigger.nx + lerp(raw[from + 1], cells[at + 1], share);
+        cells[at + 2] = trigger.ny + lerp(raw[from + 2], cells[at + 2], share);
       }
     }
   }
@@ -166,9 +207,12 @@ export class GaussianField {
     }
   }
 
-  /** The grid as `fieldTexel()` in `shaders/menu.ts` reads it: -1..1 as a byte, distance over range. */
+  /**
+   * The grid as `fieldTexel()` in `shaders/glass.ts` reads it: -1..1 as a byte, distance over range, and in
+   * the last one how much the panel adds, from ADDED_RANGE to nothing.
+   */
   encodeRgba8(): Uint8Array {
-    const { cells, range } = this;
+    const { cells, added, range } = this;
     const count = this.width * this.height;
     if (this.bytes.length < count * 4) this.bytes = new Uint8Array(count * 4);
     const byte = (v: number) => Math.round(255 * clamp01(0.5 + 0.5 * v));
@@ -177,7 +221,7 @@ export class GaussianField {
       this.bytes[i * 4] = byte(cells[at] / range);
       this.bytes[i * 4 + 1] = byte(cells[at + 1]);
       this.bytes[i * 4 + 2] = byte(cells[at + 2]);
-      this.bytes[i * 4 + 3] = 255;
+      this.bytes[i * 4 + 3] = Math.round(255 * clamp01(1 + added[i] / ADDED_RANGE));
     }
     return this.bytes.subarray(0, count * 4);
   }

@@ -5,7 +5,7 @@ import { radiusToSigma, resolveSurfaceOptics } from "../../core/material.ts";
 import { clamp01 } from "../../core/math.ts";
 import type { RgbaTuple } from "../../core/squircle.ts";
 import { FRAG_GLASS } from "../../shaders/glass.ts";
-import type { FieldTexture, GaussianField } from "../gaussianField.ts";
+import { ADDED_RANGE, type FieldTexture, type GaussianField } from "../gaussianField.ts";
 import type { GlassLayerFrame } from "../glassEngine.ts";
 import { bindPage, type PageTexture } from "../page/backdrop.ts";
 import { Box, GlProgram, StyledPrograms } from "../primitives.ts";
@@ -20,8 +20,20 @@ export interface GlassShape {
   readonly box: Box;
   /** One that is stretched has corners with two. */
   readonly radius: readonly [x: number, y: number];
-  /** The trigger's end of a menu, and how far apart the two still join. */
-  readonly lobe?: { readonly box: Box; readonly neck: number };
+  /** Another box that it runs together with, and how far apart the two still join. */
+  readonly lobe?: {
+    readonly box: Box;
+    readonly neck: number;
+    /** Round, unless it says otherwise. */
+    readonly radius?: readonly [x: number, y: number];
+    /**
+     * Of one that draws itself, as the trigger of a menu does: how much the two are one piece of glass, 0..1.
+     * What is only the lobe is left out then.
+     */
+    readonly union?: number;
+    /** And if it has no glass of its own: how much of this is under all of it, 0..1. */
+    readonly under?: number;
+  };
   /** The two joined smoothly, while they are. */
   readonly field?: { readonly grid: GaussianField; readonly texture: FieldTexture } | null;
 }
@@ -61,7 +73,8 @@ const premultiplied = ([r, g, b, a]: RgbaTuple): RgbaTuple => [r * a, g * a, b *
 export function bindShape(program: GlProgram, unit: number, shape: GlassShape, blank: WebGLTexture): void {
   const { box, radius, lobe, field } = shape;
   program.set("uBody", ...boxUniform(box)).set("uBodyRadius", ...radius);
-  program.set("uLobeRadius", lobe ? Math.min(lobe.box.width, lobe.box.height) / 2 : -1);
+  const round = lobe ? Math.min(lobe.box.width, lobe.box.height) / 2 : -1;
+  program.set("uLobeRadius", ...(lobe?.radius ?? [round, round])).set("uUnion", lobe?.union ?? 0).set("uUnder", lobe?.under ?? -1);
   if (lobe) program.set("uLobe", ...boxUniform(lobe.box)).set("uNeck", lobe.neck);
   program.sample("uField", unit, field?.texture.texture ?? blank);
   if (!field) {
@@ -72,7 +85,7 @@ export function bindShape(program: GlProgram, unit: number, shape: GlassShape, b
   program
     .set("uFieldMap", 0.5 - grid.originX / grid.step, 0.5 - grid.originY / grid.step, 1 / grid.step)
     .set("uFieldSize", grid.width, grid.height, 1 / texture.width, 1 / texture.height)
-    .set("uFieldRange", grid.range);
+    .set("uFieldRange", grid.range, ADDED_RANGE);
 }
 
 /** Draws glass into the target that `aim` binds. */

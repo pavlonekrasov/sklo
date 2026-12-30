@@ -69,7 +69,10 @@ export function rasterizeChromeRow(
   target.upload(gl, scratch);
 }
 
-/** A picture of one element that it fills to the edges. */
+/**
+ * A picture of one element that it fills to the edges. A pressed one is scaled, but its style has the font size
+ * and corners that it has at rest: so it is read like that, and the picture is what's scaled.
+ */
 export function rasterizeElementTexture(
   gl: WebGL2RenderingContext,
   scratch: HTMLCanvasElement,
@@ -79,11 +82,20 @@ export function rasterizeElementTexture(
   mipmapped: boolean,
   onAsyncLoad: () => void,
 ): void {
-  const rect = element.getBoundingClientRect();
-  if (isEmpty(rect)) return;
-  const ctx = blankSheet(scratch, pixels(rect.width, density), pixels(rect.height, density));
+  const shown = element.getBoundingClientRect();
+  if (isEmpty(shown)) return;
+  const ctx = blankSheet(scratch, pixels(shown.width, density), pixels(shown.height, density));
   if (!ctx) return;
-  ctx.scale(scratch.width / rect.width, scratch.height / rect.height);
-  paint(ctx, element, rect, onAsyncLoad);
+  const { style } = element;
+  const { scale } = style;
+  const isScaled = scale !== "" && scale !== "none";
+  if (isScaled) style.scale = "none";
+  try {
+    const rect = isScaled ? element.getBoundingClientRect() : shown;
+    ctx.scale(scratch.width / rect.width, scratch.height / rect.height);
+    paint(ctx, element, rect, onAsyncLoad);
+  } finally {
+    if (isScaled) style.scale = scale;
+  }
   target.upload(gl, scratch, mipmapped);
 }

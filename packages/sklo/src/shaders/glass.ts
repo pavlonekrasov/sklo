@@ -4,29 +4,43 @@ import { GLSL_PANE } from "./pane.ts";
 /**
  * The outline of a piece of glass: one rounded box, or a menu joined to the trigger it pours out of.
  * While they are joined it is read from `GaussianField`, which has smoothed the neck between them;
- * `encodeRgba8()` packs that as distance / range and normal, each from -1..1 to 0..1.
+ * `encodeRgba8()` packs that as distance / range and normal, each from -1..1 to 0..1, and what it adds to the trigger.
+ *
+ * The trigger draws itself all the while, on a canvas of its own. The menu takes it into its shape as it is
+ * right now, and draws only where that goes beyond the trigger, so there is never a second outline of it.
  */
 export const GLSL_BODY = `
 ${GLSL_SHAPE}
 uniform vec4 uBody; // centre and half size
 uniform vec2 uBodyRadius;
-uniform vec4 uLobe; // the trigger's end of the glass
-uniform float uLobeRadius; // below 0: there is none
+uniform vec4 uLobe; // what it is joined to: the trigger of a menu
+uniform vec2 uLobeRadius; // below 0: there is none
 uniform float uNeck; // how far apart the two still join
+uniform float uUnion; // how much a lobe that draws itself is one piece with it, or 0
+uniform float uUnder; // how much of this glass is under all of a lobe that has none; below 0: it has its own
 uniform sampler2D uField;
 uniform vec3 uFieldMap; // field texel = viewport px * z + xy
 uniform vec4 uFieldSize; // texels in use, and 1 / those in the texture
-uniform float uFieldRange;
+uniform vec2 uFieldRange; // largest distance, and most that is added
+
+vec3 panelField(vec2 p) {
+  return shapeField(p - uBody.xy, uBody.zw, uBodyRadius);
+}
+
+vec3 lobeField(vec2 p) {
+  return shapeField(p - uLobe.xy, uLobe.zw, uLobeRadius);
+}
 
 vec3 boxField(vec2 p) {
-  vec3 body = shapeField(p - uBody.xy, uBody.zw, uBodyRadius);
-  if (uLobeRadius < 0.0) return body;
-  vec3 lobe = shapeField(p - uLobe.xy, uLobe.zw, vec2(uLobeRadius));
+  vec3 body = panelField(p);
+  if (uLobeRadius.x < 0.0) return body;
+  vec3 lobe = lobeField(p);
   return joined(body, lobe, meet(body, lobe, uNeck));
 }
 
-vec3 fieldTexel(vec2 at) {
-  return (texture(uField, at * uFieldSize.zw).rgb * 2.0 - 1.0) * vec3(uFieldRange, 1.0, 1.0);
+// Distance, normal, and what is added to the trigger: from -1, the most, to 1, nothing.
+vec4 fieldTexel(vec2 at) {
+  return (texture(uField, at * uFieldSize.zw) * 2.0 - 1.0) * vec4(uFieldRange.x, 1.0, 1.0, 1.0);
 }
 
 // One axis of a cubic B-spline in two bilinear reads (GPU Gems 2, chapter 20): where they go, and
@@ -47,11 +61,30 @@ vec3 bodyField(vec2 p) {
   if (any(lessThan(at, vec2(1.5))) || any(greaterThan(at, uFieldSize.xy - 1.5))) return boxField(p);
   vec3 x = spline(at.x);
   vec3 y = spline(at.y);
-  return mix(
+  vec4 field = mix(
     mix(fieldTexel(vec2(x.x, y.x)), fieldTexel(vec2(x.y, y.x)), x.z),
     mix(fieldTexel(vec2(x.x, y.y)), fieldTexel(vec2(x.y, y.y)), x.z),
     y.z
   );
+  // The cells are too coarse for the edge of the trigger, which draws that itself: from there it's exact.
+  if (uUnion > 0.0) {
+    float added = 0.5 - 0.5 * field.w;
+    field.x = mix(lobeField(p).x - added * uFieldRange.y, field.x, smoothstep(0.5, 0.9, added));
+  }
+  return field.xyz;
+}
+
+// How much of a menu's glass there is at a pixel: none where there is only its trigger. That changes over within
+// a px at the trigger's edge, whose rim has to be gone where the glass goes on, and softly further in, where the
+// two look alike. Where the trigger has no glass they don't, so there it comes all over at once.
+// A panel that stays over its trigger comes to lie on it as they part.
+float beyond(vec3 panel, vec3 trigger, inout vec3 field) {
+  float soft = clamp(abs(trigger.x), uDensity, 12.0 * uDensity);
+  float own = smoothstep(0.0, soft, trigger.x - field.x);
+  if (uUnder >= 0.0) own = max(own * clamp(0.5 + trigger.x, 0.0, 1.0), uUnder);
+  float above = (1.0 - uUnion) * clamp(0.5 - panel.x, 0.0, 1.0);
+  field = mix(field, panel, above);
+  return max(own, above);
 }
 `;
 
@@ -77,12 +110,28 @@ uniform float uOpacity;
 void main() {
   vec2 p = here();
   vec3 field = bodyField(p);
+  float own = 1.0;
+  vec4 beside = vec4(0.0);
+  if (uUnion > 0.0) {
+    vec3 panel = panelField(p);
+    vec3 trigger = lobeField(p);
+    own = beyond(panel, trigger, field);
+    if (own < 1.0) {
+      // The panel's shadow falls beside the trigger, and on it once they have parted. Its hairline ends 1 px out.
+      vec2 fallen = outline(p, max(panel.x, uDensity), unit(panel.yz), uLook BY(uStyle));
+      beside = vec4(fallen.xxxy) * (1.0 - own) * (1.0 - uUnion * clamp(0.5 - trigger.x, 0.0, 1.0));
+    }
+    if (own <= 0.0) {
+      outColor = beside * uOpacity;
+      return;
+    }
+  }
   vec2 n = unit(field.yz);
 
   vec2 around = outline(p, field.x, n, uLook BY(uStyle));
   float cover = clamp(0.5 - field.x, 0.0, 1.0);
   if (cover <= 0.0) {
-    outColor = vec4(around.xxxy) * uOpacity;
+    outColor = (vec4(around.xxxy) * own + beside) * uOpacity;
     return;
   }
 
@@ -128,6 +177,7 @@ void main() {
   col += light * (1.0 - min(col, 1.0) + 0.25 * rimAt(px));
 
   float outside = 1.0 - cover;
-  outColor = vec4(clamp(col, 0.0, 1.0) * cover + around.x * outside, cover + around.y * outside) * uOpacity;
+  outColor = vec4(clamp(col, 0.0, 1.0) * cover + around.x * outside, cover + around.y * outside);
+  outColor = (outColor * own + beside) * uOpacity;
 }
 `;

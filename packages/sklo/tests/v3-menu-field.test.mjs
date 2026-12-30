@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { Squircle } from "../src/core/squircle.ts";
 import { GaussianField } from "../src/engine/gaussianField.ts";
 import { MenuJelly, MenuMorph } from "../src/engine/layers/menuMotion.ts";
 import { Box } from "../src/engine/primitives.ts";
@@ -55,6 +56,30 @@ test("GaussianField computes smoothed SDF with unit normals and accurate RGBA8 i
     observedMaxNormErr <= 0.01,
     `RGBA8 normal decode error ${observedMaxNormErr} exceeded 0.01`,
   );
+});
+
+test("the smoothed outline of a menu and its button takes in the whole button, and nothing beyond its far side", () => {
+  const button = Box.ofEdges(200, 400, 534, 488);
+  const pill = new Squircle().place(button, 44);
+  // As it lifts off, half out of the button, and nearly back in it.
+  for (const [left, top, right, bottom] of [[90, 100, 640, 380], [150, 250, 584, 470], [200, 376, 534, 450]]) {
+    const field = new GaussianField(4);
+    const panel = Box.ofEdges(left, top, right, bottom);
+    assert.equal(field.update(panel, 37, button, 44, 40, 8, [0, -1]), true);
+    let inside = 0;
+    let below = 0;
+    for (let i = 0; i < field.width * field.height; i++) {
+      const x = field.originX + (i % field.width) * field.step;
+      const y = field.originY + Math.floor(i / field.width) * field.step;
+      const past = field.cells[i * 3] - pill.sampleAt(x, y).distance;
+      inside = Math.max(inside, past);
+      // Beneath the button's middle there is nothing of a menu that lies above it.
+      if (y > button.bottom - field.step && x > button.left + 44 && x < button.right - 44) below = Math.max(below, -past);
+    }
+    // Where it ran inside the button, the neck met the button's own edge in a corner.
+    assert.ok(inside < 0.1, `panel at ${top}: ${inside.toFixed(1)} px inside the button`);
+    assert.ok(below < 0.5, `panel at ${top}: ${below.toFixed(1)} px out of its far side`);
+  }
 });
 
 const PANEL = Box.ofEdges(80, 140, 300, 380);
@@ -115,6 +140,23 @@ test("with reduced motion a menu fades in where it is", () => {
   assert.deepEqual([panel.left, panel.top, panel.width, panel.height], [80, 140, 220, 240]);
   assert.deepEqual({ neck, lens, blur }, { neck: 0, lens: 0, blur: 0 });
   assert.ok(progress > 0 && progress < 1);
+});
+
+test("with reduced motion a menu fades out where it is, and leaves its button alone", () => {
+  const morph = new MenuMorph();
+  morph.start(Box.ofEdges(40, 40, 84, 84), PANEL, 24, 2);
+  morph.turn(true, true);
+  for (let i = 0; i < 60; i++) morph.advance(1 / 60);
+  assert.equal(morph.fades, true, "none of its glass is the button's");
+  morph.turn(false, true);
+  for (let done = false, i = 0; !done; i++) {
+    assert.ok(i < 60, "never closed");
+    done = morph.advance(1 / 60);
+    const { panel } = morph.pose;
+    assert.deepEqual([panel.left, panel.top, panel.width, panel.height], [80, 140, 220, 240], `frame ${i + 1}`);
+  }
+  morph.turn(true, false);
+  assert.equal(morph.fades, false, "poured again once motion is allowed");
 });
 
 test("an open menu gives under a finger that pulls it, and springs back", () => {

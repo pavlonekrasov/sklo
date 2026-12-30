@@ -135,12 +135,129 @@ function* film(m = openMenu()) {
   }
 }
 
+test("a menu comes out of its button along all of its edge, and goes back like that, not as a bump in the middle", () => {
+  const [l, t, r, b] = TRIGGER;
+  const sides = {
+    below: PANEL,
+    above: [PANEL[0], t - 216, PANEL[2], t - 16],
+    "below a wide button": [430, 160, 500, 360],
+  };
+  for (const [where, panel] of Object.entries(sides)) {
+    const m = new MenuMorph();
+    m.start(rect(TRIGGER), rect(panel), 28, 1);
+    m.turn(true);
+    for (const [frame, { panel: glass }] of film(m)) {
+      const out = Math.max(l - glass.left, t - glass.top, glass.right - r, glass.bottom - b);
+      // While no more than the button's own height of it is out.
+      if (out < 0.5 || out > b - t) continue;
+      const short = Math.max(glass.left - Math.max(l, panel[0]), Math.min(r, panel[2]) - glass.right);
+      // The button's own ends are round, by half its height.
+      assert.ok(short < (b - t) / 4, `${where}, ${frame}: ${short.toFixed(1)} px short of the button's edge`);
+    }
+  }
+});
+
+test("the neck between a menu and its button thins as they part, and has let go when the panel is clear", () => {
+  let thinned = 0;
+  for (const [frame, { panel, trigger, neck }] of film()) {
+    const gap = panel.top - trigger.bottom;
+    if (gap >= 12) assert.equal(neck, 0, `${frame}: ${gap.toFixed(1)} px apart`);
+    else if (gap > 0) thinned += neck < 20 * (1 - gap / 12) + 1e-6 ? 1 : 0;
+  }
+  assert.ok(thinned > 1, "on its way it thins");
+});
+
+test("the glass under a button that has none comes and goes with the panel, never all in one frame", () => {
+  for (const at of [100, 250, 2500]) {
+    const m = openMenu();
+    assert.equal(m.pose.under, 0, "none while closed");
+    let before = 0;
+    let most = 0;
+    const see = (what) => {
+      const { under, panel, trigger } = m.pose;
+      assert.ok(Math.abs(under - before) < 0.7, `${what}: ${before.toFixed(2)} to ${under.toFixed(2)}`);
+      if (panel.top - trigger.bottom >= 12) assert.equal(under, 0, `${what}: the panel is clear of it`);
+      [before, most] = [under, Math.max(most, under)];
+    };
+    for (let t = 0; t < at; t += 1000 / 60) see(`open ${t.toFixed(0)} ms`, m.advance(1 / 60));
+    m.turn(false);
+    for (let t = 0; t < 1500; t += 1000 / 60) see(`closed at ${at}, ${t.toFixed(0)} ms`, m.advance(1 / 60));
+    assert.ok(most > 0.95, "all of it in between");
+    assert.equal(m.pose.under, 0, "none once closed");
+  }
+});
+
+test("a menu comes out of a long bar beside where it opens, and not out of the middle of it", () => {
+  const m = new MenuMorph();
+  const bar = [100, 100, 900, 144];
+  const panel = [660, 160, 880, 360];
+  m.start(rect(bar), rect(panel), 28, 1);
+  for (const open of [true, false]) {
+    m.turn(open);
+    for (let frame = 1; frame <= 40; frame++) {
+      m.advance(1 / 60);
+      const { panel: b, trigger } = m.pose;
+      assert.deepEqual([trigger.left, trigger.right], [100, 900], "it is one piece with all of the bar");
+      assert.ok(b.left > panel[0] - 12 && b.right < panel[2] + 12, `${open ? "open" : "close"} ${frame}: ${b.left.toFixed(0)}..${b.right.toFixed(0)}`);
+    }
+    run(m, 2500);
+  }
+});
+
+test("a menu comes out of a round button as a drop, and not out of its sides first", () => {
+  const disc = Box.ofEdges(16, 16, 60, 60);
+  const m = new MenuMorph();
+  m.start(disc, Box.ofEdges(12, 76, 332, 716), 28, 1);
+  m.turn(true);
+  for (const [frame, { panel }] of film(m)) {
+    const down = panel.bottom - disc.bottom;
+    const aside = Math.max(disc.left - panel.left, panel.right - disc.right);
+    if (down < 30) assert.ok(aside < Math.max(down, 0.5), `${frame}: ${aside.toFixed(1)} px aside, ${down.toFixed(1)} px down`);
+  }
+});
+
 test("the glass never shows past the button that it pours out of, which stays where it is", () => {
   const button = rect(TRIGGER);
-  for (const [frame, { lobe }] of film()) {
-    const past = Math.max(button.top - lobe.top, button.left - lobe.left, lobe.right - button.right);
-    assert.ok(past < 1.5, `${frame}: ${past.toFixed(1)} px past the button`);
+  for (const [frame, { trigger }] of film()) assert.deepEqual({ ...trigger }, { ...button }, frame);
+});
+
+test("a menu never comes out on the far side of its button", () => {
+  const round = [400, 100, 444, 144];
+  for (const [where, trigger, panel] of [
+    ["below", TRIGGER, PANEL],
+    ["above", TRIGGER, [360, -116, 580, 84]],
+    ["below a round button", round, [400, 152, 620, 452]],
+    ["above a round button", round, [224, -208, 444, 92]],
+    ["a tall one, above", TRIGGER, [340, -396, 580, 84]],
+  ]) {
+    const m = new MenuMorph();
+    m.start(rect(trigger), rect(panel), 28, 1);
+    m.turn(true);
+    for (const [frame, { panel: glass }] of film(m)) {
+      const past = panel[1] > trigger[1] ? trigger[1] - glass.top : glass.bottom - trigger[3];
+      assert.ok(past < 0.5, `${where}, ${frame}: ${past.toFixed(1)} px out of the other side`);
+    }
   }
+});
+
+test("a closing menu goes back to its button as that is now, not as large as the press had made it", () => {
+  const button = rect(TRIGGER);
+  const m = openMenu();
+  run(m, 2500);
+  for (let frame = 0; frame < 60; frame++) {
+    // Let go, it shrinks from 1.1 times its size and swings.
+    const swell = 1 + 0.1 * Math.exp(-frame / 5) * Math.cos(frame / 5);
+    const now = new Box(button.x, button.y, button.width * swell, button.height * swell);
+    m.follow(now, rect(PANEL), 28);
+    if (frame === 0) m.turn(false);
+    const done = m.advance(1 / 60);
+    assert.deepEqual({ ...m.pose.trigger }, { ...now }, `frame ${frame + 1}`);
+    if (!done) continue;
+    const { panel } = m.pose;
+    assert.ok(panel.width <= now.width && panel.height <= now.height, "and it ends inside the button");
+    return;
+  }
+  assert.fail("never closed");
 });
 
 test("the rim of a menu on the move bends its rows without folding them", () => {

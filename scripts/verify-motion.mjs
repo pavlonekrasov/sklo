@@ -8,6 +8,12 @@
 //       to the one before. The arrow keys still go from one to the other.
 //  Menu: the button's label shows once, a row can be clicked while the menu opens, nothing in it once it closes, a click outside
 //       keeps the focus it gave, five toggles end where the last one says.
+//  One outline: a panel and the button it pours out of are one piece of glass. On no frame is there a line inside the
+//       button or a bump on its far side, however it is turned around, and it leaves without a jump. One that comes
+//       out of a toolbar is one piece with all of the group, whose other icons stay. The glass of one that comes
+//       out of a button on a panel is under all of the button at once. With Reduce Motion it fades where it is,
+//       and the button keeps its label.
+//  Rest: a button that has been pressed, however briefly, comes to rest exactly where its glass was before.
 //  Closing: once a menu has folded into its button, no frame paints its panel again, however it was closed.
 //       Over a canvas that is being drawn on, no frame of it fetches pixels from the GPU: in Chrome each fetch
 //       waits for all the GPU has to do, which costs a 240 Hz screen two or three frames.
@@ -28,6 +34,7 @@
 //
 // Usage: BASE_URL=http://127.0.0.1:3010 node scripts/verify-motion.mjs [chrome-srgb webkit firefox]
 
+import { sideBySide } from "./lib/bench.mjs";
 import { baseUrl, collectErrors, createReport, diffPng, engines, glassReady } from "./lib/browsers.mjs";
 
 const timeout = Number(process.env.VERIFY_TIMEOUT_MS ?? 30_000);
@@ -36,6 +43,14 @@ const { check, finish } = createReport("verify-motion");
 const FRAME = ".component-workbench__frame";
 /** Lets things settle; longer where VERIFY_TIMEOUT_MS says the machine is slow. */
 const settle = (page, ms) => page.waitForTimeout((ms * timeout) / 30_000);
+/** Until what has just changed is drawn. A runner without a GPU can leave a page without a frame for over 2 s. */
+const drawn = (page) =>
+  page.evaluate((most) => new Promise((resolve) => {
+    let left = 3;
+    const next = () => (left-- > 0 ? requestAnimationFrame(next) : resolve());
+    next();
+    setTimeout(resolve, most);
+  }), timeout / 6);
 
 async function open(browser, route, { before, ...options } = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: "light", ...options });
@@ -89,11 +104,14 @@ const tap = async (page, [x, y]) => {
   await page.mouse.up();
 };
 
-/** How long the engine takes to stop asking for frames, or null if it never does. */
+/** How long the engine takes to stop asking for frames, or null if it never does. It may read the page first, which takes a busy machine seconds. */
 const idles = async (page) => {
   const start = Date.now();
-  while (Date.now() - start < timeout / 6) {
-    if ((await page.evaluate(() => window.__skloEngine.stats().fps)) === 0) return Date.now() - start;
+  let read = start;
+  while (Date.now() - read < timeout / 6 && Date.now() - start < timeout) {
+    const { fps, page: { reading } } = await page.evaluate(() => window.__skloEngine.stats());
+    if (fps === 0) return Date.now() - start;
+    if (reading) read = Date.now();
     await page.waitForTimeout(100);
   }
   return null;
@@ -117,27 +135,29 @@ async function tabs(engine, browser) {
   await settle(page, 900);
   check(engine, "Tabs: four taps in 200 ms end on the last one", (await selected()) === 1, `tab ${await selected()}`);
 
-  // A flick that stays inside its tab. A busy machine can turn it into a slow drag, which rightly
-  // stays put, so it is repeated until the page saw a quick one.
+  // A flick that stays inside its tab. A busy machine would make a slow drag of it, which rightly stays
+  // put, so its events come 8 ms after each other whatever the machine takes.
   const wide = (await tab(1).boundingBox()).width;
-  let ms = Infinity;
-  for (let tries = 0; tries < 8 && ms > 60; tries++) {
-    const [x, y] = await at(1);
-    await tap(page, [x, y]);
-    await settle(page, 700);
-    await page.evaluate(() => {
-      window.__moves = [];
-      window.addEventListener("pointermove", (e) => window.__moves.push(e.timeStamp), true);
-      window.addEventListener("pointerup", (e) => window.__moves.push(e.timeStamp), true);
-    });
-    await page.mouse.down();
-    await page.waitForTimeout(60);
-    for (const part of [0.15, 0.3, 0.45]) await page.mouse.move(x + wide * part, y);
-    await page.mouse.up();
-    ms = await page.evaluate(() => window.__moves.at(-1) - window.__moves[0]);
-    await settle(page, 500);
-  }
-  check(engine, "Tabs: a flick goes to the next one", (await selected()) === 2, `tab ${await selected()}, ${ms.toFixed(0)} ms`);
+  const [x, y] = await at(1);
+  await tap(page, [x, y]);
+  await settle(page, 700);
+  await page.evaluate(() => {
+    const real = Object.getOwnPropertyDescriptor(Event.prototype, "timeStamp");
+    const times = new WeakMap();
+    let now = performance.now();
+    const get = function () {
+      if (!times.has(this)) times.set(this, (now += 8));
+      return times.get(this);
+    };
+    Object.defineProperty(Event.prototype, "timeStamp", { ...real, get });
+    window.realTime = () => Object.defineProperty(Event.prototype, "timeStamp", real);
+  });
+  await page.mouse.down();
+  for (const part of [0.15, 0.3, 0.45]) await page.mouse.move(x + wide * part, y);
+  await page.mouse.up();
+  await page.evaluate(() => window.realTime());
+  await settle(page, 500);
+  check(engine, "Tabs: a flick goes to the next one", (await selected()) === 2, `tab ${await selected()}`);
 
   await page.evaluate(() => (document.documentElement.dir = "rtl"));
   await settle(page, 400);
@@ -234,6 +254,7 @@ async function edges(engine, browser) {
   for (const dir of ["ltr", "rtl"]) {
     await page.evaluate((to) => (document.documentElement.dir = to), dir);
     await settle(page, 500);
+    await drawn(page);
     const { over, beside, off } = await page.evaluate(() => {
       const { scrollWidth, clientWidth } = document.documentElement;
       const canvases = [...document.querySelectorAll(".sklo-gl-canvas")].filter((c) => c.style.width);
@@ -315,11 +336,15 @@ async function menu(engine, browser) {
   await rest();
   check(engine, "Menu: five fast toggles end open", (await isOpen()) && (await panel.count()) === 1);
   await page.setViewportSize({ width: 900, height: 860 });
-  await settle(page, 400);
-  const gap = await page.evaluate(() => {
-    const t = document.querySelector(".component-workbench__frame [aria-haspopup=menu]").getBoundingClientRect();
-    const p = document.querySelector("[role=menu]").getBoundingClientRect();
-    return Math.max(p.left - t.right, t.left - p.right, p.top - t.bottom, 0);
+  // Within a second's worth of frames, however long a busy machine takes to draw them.
+  const gap = await page.evaluate(async () => {
+    const away = () => {
+      const t = document.querySelector(".component-workbench__frame [aria-haspopup=menu]").getBoundingClientRect();
+      const p = document.querySelector("[role=menu]").getBoundingClientRect();
+      return Math.max(p.left - t.right, t.left - p.right, p.top - t.bottom, 0);
+    };
+    for (let i = 0; i < 60 && (innerWidth !== 900 || i < 3 || away() >= 20); i++) await new Promise(requestAnimationFrame);
+    return away();
   });
   check(engine, "Menu: a resized window keeps the panel at its button", gap < 20, `${gap.toFixed(0)} px away`);
   await tap(page, [10, 400]);
@@ -501,6 +526,41 @@ async function menuLabel(engine, browser) {
     }, png);
   const [top, bottom] = await ink(await shoot());
   const strays = [];
+  // Under the menu's glass the label is a copy, which has to be as large as the button's own, swollen as that is.
+  // Its right half: that's where one of another size is off. Browsers put scaled text up to a px beside its place.
+  const label = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + top - 8), width: Math.round(box.width / 4), height: Math.ceil(bottom - top) + 4 };
+  let worst = [0, "none"];
+  const compare = async (when) => {
+    const under = await page.screenshot({ clip: label });
+    await page.evaluate(() => (document.querySelector(".sklo-menu__canvas").style.visibility = "hidden"));
+    const alone = await page.screenshot({ clip: label });
+    await page.evaluate(() => (document.querySelector(".sklo-menu__canvas").style.visibility = ""));
+    const off = await page.evaluate(async (shots) => {
+      const [one, other] = await Promise.all(
+        shots.map(async (png) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${png}`;
+          await image.decode();
+          const { width, height } = image;
+          const ctx = Object.assign(document.createElement("canvas"), { width, height }).getContext("2d");
+          ctx.drawImage(image, 0, 0);
+          return ctx.getImageData(0, 0, width, height);
+        }),
+      );
+      const { width, height } = one;
+      const at = ({ data }, x, y) => data[4 * (Math.round(y) * width + Math.round(x)) + 1];
+      let least = 255;
+      for (let right = -1; right <= 1; right++) {
+        for (let down = -1; down <= 1; down++) {
+          let sum = 0;
+          for (let y = 2; y < height - 2; y++) for (let x = 2; x < width - 2; x++) sum += Math.abs(at(one, x, y) - at(other, x - right, y - down));
+          least = Math.min(least, sum / ((width - 4) * (height - 4)));
+        }
+      }
+      return least;
+    }, [under, alone].map((png) => png.toString("base64")));
+    if (off > worst[0]) worst = [off, when];
+  };
   await page.evaluate(() => window.hold());
   for (const phase of ["open", "close"]) {
     if (phase === "open") await tap(page, middle(box));
@@ -513,7 +573,316 @@ async function menuLabel(engine, browser) {
     }
     await page.evaluate(() => window.step(60));
   }
+  for (const phase of ["open", "close"]) {
+    // Pressed for a few frames, the button swells.
+    await page.mouse.move(...middle(box));
+    await page.mouse.down();
+    await page.evaluate(() => window.step(4));
+    await page.mouse.up();
+    await page.mouse.move(2, 2);
+    for (let frame = 2; frame <= 14; frame += 2) {
+      await page.evaluate(() => window.step(2));
+      await compare(`${phase} ${frame}`);
+    }
+    await page.evaluate(() => window.step(60));
+  }
   check(engine, "Menu: its button's label shows once, in its place", strays.length === 0, `${strays.join(", ")} (label ${top}..${bottom})`);
+  check(engine, "Menu: its button's label is the same under the menu's glass as on the button", worst[0] < 30, `Δ ${worst[0].toFixed(1)} on average, ${worst[1]}`);
+  await close();
+}
+
+/** Leaves nothing on the page but the glass of a panel and its button, without what is written on them. */
+const onlyGlass = (glass) => `
+  body *, body *::before, body *::after { visibility: hidden !important; transition: none !important; }
+  ${glass}, ${glass} *, :is(.sklo-menu__canvas, .sklo-popover__canvas, .sklo-sidebar__canvas, .sklo-sheet > .sklo-gl-canvas, .sklo-sheet__solid) { visibility: visible !important; }
+  ${glass}, ${glass} * { outline: none !important; color: transparent !important; text-shadow: none !important; }
+  ${glass} * { background: none !important; }`;
+
+/**
+ * What a shot of the button and `room` CSS px around it shows: the strongest line inside the button, where its own rim
+ * has ended, how far its tones are apart there, and how much the strip on either side of it differs from `rest`. At the
+ * window's edge there is less room.
+ */
+const readButton = (page, png, rest, { box, room, scale }) =>
+  page.evaluate(
+    async ({ pngs, box, room, scale }) => {
+      const [now, before] = await Promise.all(
+        pngs.map(async (png) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${png}`;
+          await image.decode();
+          const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(image, 0, 0);
+          const { data, width, height } = ctx.getImageData(0, 0, image.width, image.height);
+          const at = (x, y) => (data[4 * (y * width + x)] + data[4 * (y * width + x) + 1] + data[4 * (y * width + x) + 2]) / 3;
+          return { at, width, height };
+        }),
+      );
+      const { width, height, at } = now;
+      const [w, h] = [box.width * scale, box.height * scale];
+      const [cx, cy] = [box.x * scale + w / 2, box.y * scale + h / 2];
+      const RIM = 5 * scale;
+      const D = scale + 1;
+      let line = 0;
+      let where = "";
+      const tones = [];
+      for (let y = Math.ceil(cy - h / 2 + RIM); y < cy + h / 2 - RIM; y++) {
+        for (let x = Math.ceil(cx - w / 2 + RIM); x < cx + w / 2 - RIM; x++) {
+          const dx = Math.max(Math.abs(x + 0.5 - cx) - (w - h) / 2, 0);
+          if (Math.hypot(dx, y + 0.5 - cy) > h / 2 - RIM) continue;
+          tones.push(at(x, y));
+          const bend = Math.max(
+            Math.abs(at(x - D, y) + at(x + D, y) - 2 * at(x, y)),
+            Math.abs(at(x, y - D) + at(x, y + D) - 2 * at(x, y)),
+          );
+          if (bend > line) [line, where] = [bend, `${Math.round((x - cx) / scale)},${Math.round((y - cy) / scale)}`];
+        }
+      }
+      const strip = (from, to) => {
+        let most = 0;
+        for (let y = Math.round(from * scale); y < Math.round(to * scale); y++) {
+          for (let x = 0; x < width; x++) most = Math.max(most, Math.abs(at(x, y) - before.at(x, y)));
+        }
+        return most;
+      };
+      const end = box.y + box.height;
+      tones.sort((a, b) => a - b);
+      const tone = (share) => tones[Math.floor(share * (tones.length - 1))];
+      return { line, where, tones: tone(0.95) - tone(0.05), above: strip(1, box.y - 1.5), below: strip(end + 1.5, end + room - 1), all: strip(0, height / scale) };
+    },
+    { pngs: [png, rest], box, room, scale },
+  );
+
+/** Where each panel is, and its button. `glass` is what that lies on if it has none, `on` opens the panel that it is on. */
+const PANELS = [
+  { name: "the page menu", route: "/", button: ".docs-page-menu .sklo-menu__trigger", viewport: { width: 645, height: 784 } },
+  { name: "a menu", route: "/lab?paused=1", button: ".sklo-menu__trigger" },
+  { name: "a menu on a toolbar", route: "/lab/components", button: "#more", glass: "#group" },
+  { name: "a menu on a popover", route: "/lab/components", button: "#nested", on: "#popover" },
+  { name: "a menu on a sheet", route: "/lab/panels", button: "#font", on: "#sheet" },
+  { name: "a popover", route: "/lab/components", button: "#popover" },
+  { name: "a select", route: "/lab/choices", button: "#city" },
+  { name: "an action sheet", route: "/lab/panels", button: "#ask" },
+  { name: "the sidebar", route: "/lab/panels", button: "#nav", viewport: { width: 645, height: 784 } },
+];
+
+/** Every panel there is, as one piece of glass with its button on every frame. */
+async function oneOutline(engine, browser) {
+  for (const { name, route, button: selector, viewport, glass: under = selector, on } of PANELS) {
+    const scale = 2;
+    const { page, errors, found, close } = await open(browser, route, { deviceScaleFactor: scale, colorScheme: "dark", ...(viewport && { viewport }) });
+    if (!found || !(await page.locator(on ?? selector).count())) {
+      await close();
+      continue;
+    }
+    await page.waitForFunction((q) => document.querySelector(q).dataset.glassMode === "gl" && !window.__skloEngine.stats().compiling, on ?? under);
+    if (on) {
+      await page.locator(on).click();
+      await settle(page, 1000);
+    }
+    const trigger = page.locator(selector).first();
+    const glass = page.locator(under).first();
+    await trigger.scrollIntoViewIfNeeded();
+    await page.addStyleTag({ content: onlyGlass(under) });
+    await settle(page, 700);
+    const at = await trigger.boundingBox();
+    const button = middle(at);
+    const panels = page.locator(":is(.sklo-menu__content, .sklo-popover__content, .sklo-sidebar__content)");
+    const others = await panels.count();
+    const panel = panels.nth(others);
+    // Beside the window's edge there is nothing to press, and far from any panel. That would close what it is on too.
+    const outside = () => (on ? page.keyboard.press("Escape") : tap(page, [page.viewportSize().width - 4, 420]));
+    const press = async () => {
+      await page.mouse.move(...button);
+      await page.mouse.down();
+      await page.evaluate(() => window.step(4));
+      await page.mouse.up();
+    };
+    // Once with the clock running, so that nothing is left to compile.
+    await tap(page, button);
+    await settle(page, 1000);
+    const isAbove = (await panel.boundingBox()).y < at.y;
+    await outside();
+    await settle(page, 1000);
+    const room = 12;
+    const shoot = async () => {
+      const { x, y, width, height } = await glass.boundingBox();
+      const [left, top] = [x - room, y - room].map((v) => Math.max(Math.round(v * scale) / scale, 0));
+      const clip = { x: left, y: top, width: Math.round((width + 2 * room) * scale) / scale, height: Math.round((height + 2 * room) * scale) / scale };
+      return { png: (await page.screenshot({ clip })).toString("base64"), box: { x: x - left, y: y - top, width, height } };
+    };
+    await page.waitForFunction((q) => !document.querySelector(q).style.scale, under);
+    const rest = await shoot();
+    const lines = [];
+    const bumps = [];
+    const tones = [];
+    let last = null;
+    let leap = 0;
+    const film = async (what, frames) => {
+      for (let frame = 1; frame <= frames; frame++) {
+        await page.evaluate(() => window.step(1));
+        const shot = await shoot();
+        const same = Math.abs(shot.box.width - rest.box.width) < 0.02;
+        const seen = await readButton(page, shot.png, same ? rest.png : shot.png, { box: shot.box, room, scale });
+        lines.push([seen.line, `${what} ${frame} at ${seen.where}`]);
+        tones.push([seen.tones, `${what} ${frame}`]);
+        if (same) bumps.push([isAbove ? seen.below : seen.above, `${what} ${frame}`]);
+        const there = (await panel.count()) > 0;
+        if (same && last && last.there && !there) leap = Math.max(leap, (await readButton(page, shot.png, last.png, { box: shot.box, room, scale })).all);
+        last = { there, png: shot.png };
+      }
+    };
+    await page.evaluate(() => window.hold());
+    await press();
+    await film("opening", 12);
+    await page.evaluate(() => window.step(70));
+    await outside();
+    await film("closing", 27);
+    const gone = (await panel.count()) === 0;
+    if (name === "the page menu") {
+      // Turned around again and again, and held down in the end.
+      for (const [what, frames] of [["reopened", 5], ["closed at 30 %", 4], ["reopened at 30 %", 9], ["closed at 70 %", 7], ["reopened late", 3]]) {
+        await press();
+        await film(what, frames);
+      }
+      await page.keyboard.press("Escape");
+      await film("Escape", 5);
+      await page.mouse.down();
+      await film("held down as it closes", 14);
+      await page.mouse.up();
+      await film("let go", 6);
+    }
+    const worst = (all) => all.reduce((a, b) => (b[0] > a[0] ? b : a), [0, "none"]);
+    const [line, whereLine] = worst(lines);
+    const [bump, whenBump] = worst(bumps);
+    // Two outlines were 60 or more. Where glass over a dimmed page goes on as the button's there is a soft change of tone.
+    check(engine, `One outline: no line inside the button of ${name} on any frame`, line <= 8, `Δ ${line.toFixed(1)}, ${whereLine}, ${lines.length} frames`);
+    if (on) {
+      // It has no glass of its own, so that of the menu has to come under all of it at once, and not from one side.
+      const [tone, whenTone] = worst(tones);
+      check(engine, `One outline: the button of ${name} has the same tone all over on every frame`, tone <= 6, `Δ ${tone.toFixed(1)}, ${whenTone}`);
+    }
+    check(engine, `One outline: ${name} never comes out on the far side of its button`, bumps.length > 9 && bump <= 5, `Δ ${bump.toFixed(1)}, ${whenBump}`);
+    check(engine, `One outline: ${name} is gone without a jump`, gone && leap <= 5, gone ? `Δ ${leap.toFixed(1)}` : "still there");
+    check(engine, `One outline: no page errors (${name})`, errors.length === 0, errors[0]);
+    await close();
+  }
+}
+
+/** The tones in a part of the page, from the darkest to the brightest. */
+const tonesIn = async (page, clip) =>
+  page.evaluate(async (data) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(image, 0, 0);
+    const px = ctx.getImageData(0, 0, image.width, image.height).data;
+    return Array.from({ length: px.length / 4 }, (_, i) => (px[4 * i] + px[4 * i + 1] + px[4 * i + 2]) / 3).sort((a, b) => a - b);
+  }, (await page.screenshot({ clip })).toString("base64"));
+
+/** What else is on a toolbar can be seen on every frame of a menu that comes out of it. */
+async function neighbours(engine, browser) {
+  const { page, found, close } = await open(browser, "/lab/components", { deviceScaleFactor: 2, colorScheme: "dark" });
+  if (!found) return close();
+  await page.waitForFunction(() => document.querySelector("#group")?.dataset.glassMode === "gl" && !window.__skloEngine.stats().compiling);
+  // The menu passes over the icon beside its button when it lies to the left of that.
+  await page.addStyleTag({ content: "#toolbar { justify-content: flex-end; } #toolbar .sklo-toolbar__spacer { flex: 0; }" });
+  await settle(page, 700);
+  const button = middle(await page.locator("#more").boundingBox());
+  const icon = page.locator("#group [aria-label=Copy]");
+  /** How many px of the icon are as bright as it is. */
+  const lit = async () => {
+    const { x, y, width, height } = await icon.boundingBox();
+    const tones = await tonesIn(page, { x: x + width / 2 - 11, y: y + height / 2 - 11, width: 22, height: 22 });
+    return tones.filter((tone) => tone > 190).length;
+  };
+  await tap(page, button);
+  await settle(page, 1000);
+  await page.keyboard.press("Escape");
+  await settle(page, 1000);
+  const rest = await lit();
+  let least = [Infinity, ""];
+  await page.evaluate(() => window.hold());
+  for (const what of ["opening", "closing"]) {
+    await tap(page, button);
+    for (let frame = 1; frame <= 16; frame++) {
+      await page.evaluate(() => window.step(1));
+      const now = await lit();
+      if (now < least[0]) least = [now, `${what} ${frame}`];
+    }
+    await page.evaluate(() => window.step(60));
+  }
+  check(engine, "One outline: the other icons on a toolbar show on every frame of its menu", rest > 60 && least[0] > 0.6 * rest, `${least[0]} px of ${rest}, ${least[1]}`);
+  await close();
+}
+
+/** The label of a button on a sheet is as bright on every frame of its menu, which comes out from under it. */
+async function flatLabel(engine, browser) {
+  const { page, found, close } = await open(browser, "/lab/panels", { deviceScaleFactor: 2, colorScheme: "dark" });
+  if (!found) return close();
+  await page.waitForFunction(() => document.querySelector("#sheet")?.dataset.glassMode === "gl" && !window.__skloEngine.stats().compiling);
+  await page.locator("#sheet").click();
+  await settle(page, 1000);
+  const { x, y, width, height } = await page.locator("#font").boundingBox();
+  const button = [x + width / 2, y + height / 2];
+  /** The middle of the strokes. */
+  const bright = async () => (await tonesIn(page, { x: Math.round(button[0] - 16), y: Math.round(button[1] - 8), width: 32, height: 16 })).at(-60);
+  await tap(page, button);
+  await settle(page, 1000);
+  await page.keyboard.press("Escape");
+  await settle(page, 1000);
+  const rest = await bright();
+  let least = [Infinity, ""];
+  await page.evaluate(() => window.hold());
+  for (const what of ["opening", "closing"]) {
+    if (what === "opening") await tap(page, button);
+    else await page.keyboard.press("Escape");
+    for (let frame = 1; frame <= 16; frame++) {
+      await page.evaluate(() => window.step(1));
+      const now = await bright();
+      if (now < least[0]) least = [now, `${what} ${frame}`];
+    }
+    await page.evaluate(() => window.step(60));
+  }
+  check(engine, "One outline: the label of a button on a sheet is as bright on every frame of its menu", rest > 190 && rest - least[0] < 12, `${least[0].toFixed(0)} of ${rest.toFixed(0)}, ${least[1]}`);
+  await close();
+}
+
+/** Reduce Motion: the panel fades where it is, and its button stays as it is all the time. */
+async function calmMenu(engine, browser) {
+  const { page, found, close } = await open(browser, "/components/menu", { deviceScaleFactor: 2, colorScheme: "dark", reducedMotion: "reduce" });
+  if (!found) return close();
+  await glassReady(page, timeout);
+  const trigger = page.locator(`${FRAME} [aria-haspopup=menu]`);
+  await trigger.scrollIntoViewIfNeeded();
+  await settle(page, 700);
+  const box = await trigger.boundingBox();
+  const inside = { x: box.x + 4, y: box.y + 4, width: box.width - 8, height: box.height - 8 };
+  const rest = await page.screenshot({ clip: inside });
+  const seen = [];
+  const film = async (what, frames) => {
+    for (let frame = 1; frame <= frames; frame++) {
+      await page.evaluate(() => window.step(1));
+      const { meanDelta } = await diffPng(page, rest, await page.screenshot({ clip: inside }), { raw: true });
+      seen.push([meanDelta, `${what} ${frame}`]);
+    }
+  };
+  await tap(page, middle(box));
+  await settle(page, 700);
+  await tap(page, [10, 400]);
+  await settle(page, 700);
+  await page.evaluate(() => window.hold());
+  await tap(page, middle(box));
+  await film("opening", 8);
+  await page.evaluate(() => window.step(60));
+  await film("open", 1);
+  await tap(page, [10, 400]);
+  await film("closing", 12);
+  const [most, when] = seen.reduce((a, b) => (b[0] > a[0] ? b : a));
+  check(engine, "One outline: with Reduce Motion the button stays as it is while its menu comes and goes", most < 2.5, `Δ ${most.toFixed(1)} on average, ${when}`);
   await close();
 }
 
@@ -538,6 +907,41 @@ const watchPanel = () => {
   next();
 };
 
+/** The button lies on the pixels it lay on, however briefly it was pressed. */
+async function atRest(engine, browser) {
+  for (const { name, route, button: selector, viewport, glass: under = selector } of PANELS.filter(({ on }) => !on)) {
+    const { page, found, close } = await open(browser, route, { colorScheme: "dark", ...(viewport && { viewport }) });
+    const button = page.locator(selector).first();
+    if (!found || !(await button.count())) {
+      await close();
+      continue;
+    }
+    await button.scrollIntoViewIfNeeded();
+    await page.waitForFunction((q) => document.querySelector(q).dataset.glassMode === "gl" && !window.__skloEngine.stats().compiling, under);
+    await settle(page, 700);
+    const at = middle(await button.boundingBox());
+    const lies = () => page.locator(under).first().evaluate((element) => element.querySelector("canvas").getAttribute("style"));
+    const before = await lies();
+    await page.evaluate(() => window.hold());
+    const off = [];
+    const holds = [1, 2, 3, 5, 8, 12];
+    for (const frames of holds) {
+      await page.mouse.move(...at);
+      await page.mouse.down();
+      await page.evaluate((count) => window.step(count), frames);
+      // Let go beside it, so that nothing opens, and in the window, or Firefox doesn't hear of it.
+      await page.mouse.move(at[0], at[1] + (at[1] > page.viewportSize().height / 2 ? -120 : 120));
+      await page.mouse.up();
+      await page.evaluate(() => window.step(110));
+      const now = await lies();
+      if (now !== before) off.push(`${frames} frames: ${now}`);
+    }
+    // A tenth of a px is enough to smear the rim of glass that is still.
+    check(engine, `Rest: however briefly it was pressed, the button of ${name} lies on the pixels it lay on`, off.length === 0, off.length ? `${off.length} of ${holds.length}, ${off[0]}, was ${before}` : "");
+    await close();
+  }
+}
+
 /** Closes a menu in every way there is. React takes the panel away a moment after the glass is back in its button. */
 async function closing(engine, browser) {
   const { page, errors, found, close } = await open(browser, "/components/menu");
@@ -561,7 +965,9 @@ async function closing(engine, browser) {
     await settle(page, way.includes("halfway") ? 130 : 900);
     await page.evaluate(() => (window.painted = []));
     await act();
-    await settle(page, 1100);
+    // For as long as that takes, and then it must not come back.
+    await page.waitForFunction(() => !document.querySelector("[role=menu]"), null, { timeout: timeout / 2 }).catch(() => {});
+    await settle(page, 300);
     const frames = await page.evaluate(() => window.painted);
     const shown = frames.filter(([, opacity]) => opacity > 0);
     const gone = (await page.locator("[role=menu]").count()) === 0;
@@ -779,6 +1185,16 @@ async function leaving(engine, browser) {
   await close();
 }
 
+/** Until a heading has the focus and the page has stood still for ten frames: it glides there, for as long as that takes. */
+const arrived = (page) =>
+  page.evaluate(async (most) => {
+    const until = performance.now() + most;
+    for (let calm = 0, last = NaN; calm < 10 && performance.now() < until; last = scrollY) {
+      await new Promise(requestAnimationFrame);
+      calm = scrollY === last && /^H[12]$/.test(document.activeElement.tagName) ? calm + 1 : 0;
+    }
+  }, timeout / 2);
+
 /** The button at the bottom of phones: the parts of the page that is open. */
 async function sections(engine, browser) {
   const { page, errors, found, close } = await open(browser, "/components", { viewport: { width: 390, height: 780 } });
@@ -805,7 +1221,7 @@ async function sections(engine, browser) {
         break;
       }
       await rows.filter({ hasText: name }).click();
-      await settle(page, 1500);
+      await arrived(page);
       const at = await page.evaluate(() => {
         const { scrollY, innerHeight } = window;
         const heading = document.activeElement;
@@ -881,41 +1297,71 @@ const watchPrints = () => {
 };
 
 /** The plates of the page itself: under the mouse in the sidebar, and under the chosen one of a row of tabs. */
+/**
+ * Notes when a reading of the page begins and when something in the sidebar changes, by the page's own clock. Seen
+ * from out here a busy browser may have paused when it hadn't, and the other way round.
+ */
+const watchReadings = () => {
+  const seen = (window.readings = { began: [], changed: [], news: [] });
+  let last = { readings: 0, reading: false };
+  const request = window.requestAnimationFrame;
+  window.requestAnimationFrame = (callback) =>
+    request((time) => {
+      const now = performance.now();
+      callback(time);
+      const page = window.__skloEngine?.stats().page;
+      if (!page) return;
+      if (!last.reading && (page.reading || page.readings > last.readings)) seen.began.push(now);
+      last = page;
+    });
+  const inSidebar = (node) => node instanceof Element && !!node.closest(".docs-sidebar");
+  document.addEventListener("transitionrun", ({ target }) => inSidebar(target) && seen.changed.push(performance.now()), true);
+  new MutationObserver((records) => {
+    if (records.some(({ target }) => inSidebar(target))) seen.changed.push(performance.now());
+    if (records.some(({ attributeName }) => attributeName === "data-changed")) seen.news.push(performance.now());
+  }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+};
+/** How long nothing out of the glass's sight may have changed before it is read: the engine's CALM_MS, less what clocks round off. */
+const CALM = 175;
+
 async function plates(engine, browser) {
-  const { page, errors, found, close } = await open(browser, "/components/tab-bar", { colorScheme: "dark" });
+  const { page, errors, found, close } = await open(browser, "/components/tab-bar", { colorScheme: "dark", before: watchReadings });
   if (!found) return close();
   await settle(page, 1200);
   await glassReady(page, timeout);
   await idles(page);
   // No glass is near the sidebar, so what moves there is no reason to read the page all the time.
-  const readings = () => page.evaluate(() => window.__skloEngine.stats().page.readings);
   const links = await page.locator(".docs-sidebar a").evaluateAll((all) =>
     all.map((a) => a.getBoundingClientRect()).map(({ left, top, height }) => [left + 60, top + height / 2]),
   );
   await page.mouse.move(...links[0]);
   await settle(page, 700);
+  /** Runs along the rows, and says how many readings began without a reason. */
   const hover = async (from, change) => {
-    const before = await readings();
-    // On a slow machine it may be still in between, and is read then.
-    let pauses = 0;
+    const start = await page.evaluate(() => performance.now());
     for (let i = from; i < from + 14; i++) {
-      const start = Date.now();
       await page.mouse.move(...links[(i * 3) % links.length]);
       await page.waitForTimeout(40);
       // As the texts of the rows fade from one color to another.
       if (change && i === from + 2) await page.evaluate(() => document.body.toggleAttribute("data-changed"));
       await page.waitForTimeout(40);
-      if (Date.now() - start > 140) pauses += 1;
     }
-    return (await readings()) - before - pauses;
+    const { began, changed, news, now } = await page.evaluate(() => ({ ...window.readings, now: performance.now() }));
+    // On a slow machine it may be still in between, and is read then.
+    const reasons = [...news];
+    changed.forEach((at, i) => {
+      for (let calm = at + CALM; calm <= (changed[i + 1] ?? now); calm += CALM) reasons.push(calm);
+    });
+    // One reason is good for one reading.
+    const needless = began.filter((at, i) => at > start && !reasons.some((reason) => reason <= at && reason > (began[i - 1] ?? 0)));
+    return { needless: needless.length, all: began.filter((at) => at > start).length };
   };
   const during = await hover(1);
   await settle(page, 700);
   // One reading under way, for a change that may well show, must not lead to the next.
   const more = await hover(2, true);
-  check(engine, "Plates: the glass doesn't read the page over and over for one it can't see", during <= 1 && more <= 2, `${during} times on the way, ${more} with another change`);
-  const last = await readings();
-  const read = await page.waitForFunction((last) => window.__skloEngine.stats().page.readings > last, last).then(() => true, () => false);
+  check(engine, "Plates: the glass doesn't read the page over and over for one it can't see", during.needless === 0 && more.needless === 0, `${during.needless} of ${during.all} readings for nothing, ${more.needless} of ${more.all} with another change`);
+  const read = await page.waitForFunction((calm) => window.readings.began.at(-1) >= window.readings.changed.at(-1) + calm, CALM).then(() => true, () => false);
   check(engine, "Plates: it does once that is still", read);
   await idles(page);
   /** Where the plate in `list` is, and the row or tab in it that `row` says, on each of `frames` frames. */
@@ -1134,8 +1580,10 @@ for (const name of names) {
   const browser = await engines[name]();
   const run = (control) =>
     control(name, browser).catch((error) => check(name, `${control.name}: runs to the end`, false, error.message.split("\n")[0]));
-  await Promise.all([tabs, edges, menu, menuUnderMouse, menuMark, menuLabel, closing, closingOverCanvas, leaving, sections, menuIcons, plates, slider, toggle].map(run));
-  // Not beside them: Firefox has enough to do with those pages.
+  // All at once they take each other's frames, and some of them time what they see.
+  await sideBySide([tabs, edges, menu, menuUnderMouse, menuMark, menuLabel, oneOutline, neighbours, flatLabel, calmMenu, atRest, closing, closingOverCanvas, sections, menuIcons, plates, slider, toggle], run);
+  // Not beside any: here the time counts most, and Firefox has enough to do.
+  await run(leaving);
   await run(tabKey);
   await browser.close();
 }

@@ -4,7 +4,6 @@
  */
 
 import { NEUTRAL_LOOK } from "../../core/look.ts";
-import { clamp } from "../../core/math.ts";
 import type { RgbaTuple } from "../../core/squircle.ts";
 import { FINGER_REACH, TouchDriver } from "../touch.ts";
 import type { GlassLayerFrame } from "../glassEngine.ts";
@@ -12,7 +11,7 @@ import { Box, isEmpty } from "../primitives.ts";
 import type { LegibilityPolarity } from "../../core/legibility.ts";
 import { PanelGround, groundPrograms } from "../ground.ts";
 import { drawGlass, glassPrograms, type GlassShape } from "./glass.ts";
-import { AdaptiveInk, ControlLayer, isOffscreen, keyOf, MAX_DENSITY, type LayerOptions } from "./shared.ts";
+import { AdaptiveInk, ControlLayer, cornersOf, isOffscreen, keyOf, MAX_DENSITY, type LayerOptions } from "./shared.ts";
 
 export interface ButtonLayerOptions extends LayerOptions {
   /** Whether it answers to a finger (default true). */
@@ -92,16 +91,6 @@ export class ButtonLayer extends ControlLayer<ButtonLayerOptions> {
     this.touch.setFeel(this.feel, pressCompression);
   }
 
-  /** The corners as CSS rounds them, stretched along with the element. */
-  private radius(rect: DOMRect, density: number): [x: number, y: number] {
-    const [width, height] = this.layoutSize();
-    const short = Math.min(width, height);
-    const css = this.style.borderTopLeftRadius || "0px";
-    const given = Number.parseFloat(css) || 0;
-    const radius = clamp(/^[^ ]+%/.test(css) ? (given / 100) * short : given, 0, short / 2);
-    return [(radius * rect.width * density) / width, (radius * rect.height * density) / height];
-  }
-
   /** The shape of the glass, whose box is that of the element. */
   protected outline(_gl: WebGL2RenderingContext, box: Box, radius: readonly [number, number], _density: number): GlassShape {
     return { box, radius };
@@ -171,13 +160,14 @@ export class ButtonLayer extends ControlLayer<ButtonLayerOptions> {
       this.ground?.use,
       picked.styled,
       page.version,
-      keyOf(1, rect.left, rect.top, rect.width, rect.height, ...(amount > 0.001 ? [x, y] : [])),
-      keyOf(3, ink.dark.value, amount, scrim[3], d),
+      // To the last bit of a bounce: glass that came to rest a tenth of a px off would be smeared from then on.
+      keyOf(3, rect.left, rect.top, rect.width, rect.height, ink.dark.value, amount, scrim[3], d),
+      amount > 0.001 && keyOf(1, x, y),
     ].join();
     if (key === this.drawnKey) return moving;
     this.drawnKey = key;
 
-    const shape = this.outline(gl, Box.ofRect(rect, d), this.radius(rect, d), d);
+    const shape = this.outline(gl, Box.ofRect(rect, d), cornersOf(this.style, rect, d), d);
     const { box, lobe } = shape;
     const { left, right } = lobe ? box.around(lobe.box) : box;
     const surface = this.fitCanvas(rect, margin, margin, d, lobe ? { left: left / d, right: right / d } : rect);

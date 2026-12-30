@@ -64,6 +64,7 @@ void main() {
   float cover = 1.0;
   if (uWarp > 0.5) {
     vec3 field = bodyField(p);
+    if (uUnion > 0.0) beyond(panelField(p), lobeField(p), field);
     cover = clamp(0.5 - field.x / max(abs(field.y) + abs(field.z), 1e-4), 0.0, 1.0);
     q += uLens.y * field.yz * lean(-field.x / max(uLens.x, 1e-4));
   }
@@ -76,7 +77,8 @@ void main() {
   }
 
   vec4 label = vec4(0.0);
-  if (uTriggerAlpha > 0.0) label = uTriggerAlpha * printed(uTrigger, uTriggerMap, uTriggerBlur, q, turn);
+  // The trigger shows its own label beside this one, so the lens leaves it where it is.
+  if (uTriggerAlpha > 0.0) label = uTriggerAlpha * printed(uTrigger, uTriggerMap, uTriggerBlur, mix(q, p, uUnion), turn);
   vec4 rows = vec4(0.0);
   if (uRowsAlpha.x > 0.0) {
     if (uRowsAlpha.y > 0.0) rows = printed(uRows, uRowsMap, uRowsBlur, q, turn + 1.7);

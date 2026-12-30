@@ -118,14 +118,12 @@ export function PourRoot({ kind, ...props }: PourProps & { readonly kind: PanelK
     onOpenChange,
     onClosed,
     align = "auto",
-    glassTrigger: wantsGlassTrigger = true,
+    glassTrigger = true,
     cornerRadius = 28,
     jelly = 1,
     morphBlur = 1,
     children,
   } = rest;
-  // On a panel the button is no glass, so there is nothing for the panel to be a drop of.
-  const glassTrigger = useContext(UnderGlass) === "panel" ? false : wantsGlassTrigger;
   const isControlled = controlledOpen !== undefined;
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
   const open = isControlled ? controlledOpen : uncontrolledOpen;

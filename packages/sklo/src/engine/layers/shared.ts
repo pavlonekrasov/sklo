@@ -8,7 +8,7 @@ import { parseCssColor, resolveCssColor } from "../../core/cssColor.ts";
 import type { LegibilityPolarity } from "../../core/legibility.ts";
 import { NEUTRAL_FEEL, NEUTRAL_LOOK, type GlassLook, type GlassTone, type SpringFeel } from "../../core/look.ts";
 import type { GlassVariant } from "../../core/presets.ts";
-import { clamp01 } from "../../core/math.ts";
+import { clamp, clamp01 } from "../../core/math.ts";
 import { AnalyticalSpring, AnalyticalSpringSpec, frameSeconds } from "../../core/spring.ts";
 import type { RgbaTuple } from "../../core/squircle.ts";
 import type { PageTexture } from "../page/backdrop.ts";
@@ -535,16 +535,30 @@ export abstract class ControlLayer<Options extends LayerOptions = LayerOptions> 
     return Box.ofEdges(left, top, left + w, top + h);
   }
 
-  /** The size of the element before any transform, CSS px. (`offsetWidth` is that, but rounded.) */
+  /** The size of the element before any transform, CSS px. */
   protected layoutSize(): readonly [width: number, height: number] {
-    const { style } = this;
-    const sum = (...lengths: string[]) => lengths.reduce((total, css) => total + (Number.parseFloat(css) || 0), 0);
-    if (style.boxSizing === "border-box") return [sum(style.width), sum(style.height)];
-    return [
-      sum(style.width, style.paddingLeft, style.paddingRight, style.borderLeftWidth, style.borderRightWidth),
-      sum(style.height, style.paddingTop, style.paddingBottom, style.borderTopWidth, style.borderBottomWidth),
-    ];
+    return layoutSizeOf(this.style);
   }
+}
+
+/** The size of an element before any transform, CSS px, from its computed style. (`offsetWidth` is that, but rounded.) */
+function layoutSizeOf(style: CSSStyleDeclaration): readonly [width: number, height: number] {
+  const sum = (...lengths: string[]) => lengths.reduce((total, css) => total + (Number.parseFloat(css) || 0), 0);
+  if (style.boxSizing === "border-box") return [sum(style.width), sum(style.height)];
+  return [
+    sum(style.width, style.paddingLeft, style.paddingRight, style.borderLeftWidth, style.borderRightWidth),
+    sum(style.height, style.paddingTop, style.paddingBottom, style.borderTopWidth, style.borderBottomWidth),
+  ];
+}
+
+/** The corners of an element as CSS rounds them, stretched along with it, in device px. */
+export function cornersOf(style: CSSStyleDeclaration, rect: DOMRect, density: number): readonly [x: number, y: number] {
+  const [width, height] = layoutSizeOf(style);
+  const short = Math.min(width, height);
+  const css = style.borderTopLeftRadius || "0px";
+  const given = Number.parseFloat(css) || 0;
+  const radius = clamp(/^[^ ]+%/.test(css) ? (given / 100) * short : given, 0, short / 2);
+  return [(radius * rect.width * density) / width, (radius * rect.height * density) / height];
 }
 
 /** Whether `rect`, grown by the margins, lies outside the viewport. */

@@ -3,6 +3,7 @@
 import { Box } from "../primitives.ts";
 import { ButtonLayer } from "./buttonLayer.ts";
 import type { GlassShape } from "./glass.ts";
+import { keyOf } from "./shared.ts";
 
 export class SearchLayer extends ButtonLayer {
   private drop: HTMLElement | null = null;
@@ -23,7 +24,7 @@ export class SearchLayer extends ButtonLayer {
 
   protected get state(): string {
     const at = this.drop?.getBoundingClientRect();
-    return at ? [at.left.toFixed(1), at.width.toFixed(1), this.neck.toFixed(1)].join() : "";
+    return at ? keyOf(3, at.left, at.top, at.width, this.neck) : "";
   }
 
   protected outline(_gl: WebGL2RenderingContext, box: Box, radius: readonly [number, number], density: number): GlassShape {
