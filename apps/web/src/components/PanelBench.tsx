@@ -18,7 +18,7 @@ import {
   GlassSlider,
   GlassSwitch,
   type GlassSheetDetent,
-} from "sklo";
+} from "@pavlonekrasov/sklo";
 import { BENCH_TEXT, BenchPage, useBench } from "./BenchPage";
 
 const FOLDERS = ["Work", "Home", "Garden", "Recipes", "Travel", "Letters", "Receipts", "Ideas"];

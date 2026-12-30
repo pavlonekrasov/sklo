@@ -44,6 +44,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@pavlonekrasov/sklo':
+        specifier: workspace:*
+        version: link:../../packages/sklo
       '@phosphor-icons/react':
         specifier: ^2.1.10
         version: 2.1.10(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -65,9 +68,6 @@ importers:
       react-dom:
         specifier: ^19.1.0
         version: 19.3.1(react@19.3.1)
-      sklo:
-        specifier: workspace:*
-        version: link:../../packages/sklo
     devDependencies:
       '@types/node':
         specifier: ^22.15.0

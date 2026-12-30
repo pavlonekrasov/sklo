@@ -5,23 +5,23 @@ Apple's **Liquid Glass** for the web: React components that refract and light wh
 ## Install
 
 ```bash
-npm install sklo
+npm install @pavlonekrasov/sklo
 ```
 
-Zero runtime dependencies. The 18 prebuilt components use React 18 or later; `sklo/engine` and `sklo/core` have no framework dependency and can be adapted to any framework or plain DOM.
+Zero runtime dependencies. The 18 prebuilt components use React 18 or later; `@pavlonekrasov/sklo/engine` and `@pavlonekrasov/sklo/core` have no framework dependency and can be adapted to any framework or plain DOM.
 
 ## Usage
 
 ```tsx
-import { GlassButton } from "sklo";
-import "sklo/styles.css";
+import { GlassButton } from "@pavlonekrasov/sklo";
+import "@pavlonekrasov/sklo/styles.css";
 
 <GlassButton onClick={save}>Save</GlassButton>
 ```
 
 Put a control anywhere on the page and it bends what is behind it. There is no provider and no wrapper. The package has `GlassButton`, `GlassMenu`, `GlassContextMenu`, `GlassToolbar`, `GlassPopover`, `GlassAlert`, `GlassActionSheet`, `GlassSheet`, `GlassSidebar`, `GlassSearchField`, `GlassTabBar`, `GlassPageControl`, `GlassScrollEdge`, `GlassSegmentedControl`, `GlassSelect`, `GlassStepper`, `GlassSwitch` and `GlassSlider`.
 
-The underlying math, with no React or DOM, is available at `sklo/core`, and the framework-agnostic WebGL2 engine at `sklo/engine`.
+The underlying math, with no React or DOM, is available at `@pavlonekrasov/sklo/core`, and the framework-agnostic WebGL2 engine at `@pavlonekrasov/sklo/engine`.
 
 ## Icons
 

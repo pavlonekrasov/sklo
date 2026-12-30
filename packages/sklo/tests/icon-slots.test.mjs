@@ -144,7 +144,7 @@ function typeErrors(code) {
     noEmit: true,
     skipLibCheck: true,
     baseUrl: pkgRoot,
-    paths: { "sklo": ["./dist/index.d.ts"] },
+    paths: { "@pavlonekrasov/sklo": ["./dist/index.d.ts"] },
   };
   const base = ts.createCompilerHost(options);
   const host = {
@@ -167,7 +167,7 @@ import type { ComponentProps } from "react";
 import {
   GlassButton, GlassSlider, GlassSwitch, GlassTabBar, GlassSegmentedControl, GlassMenu,
   type GlassButtonProps, type GlassIconDescriptor, type GlassTabItem,
-} from "sklo";
+} from "@pavlonekrasov/sklo";
 
 const home: GlassIconDescriptor = { kind: "path", d: "M0 0h24" };
 const items: GlassTabItem[] = [

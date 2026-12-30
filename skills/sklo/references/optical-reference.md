@@ -2,7 +2,7 @@
 
 Detailed physical laws, browser compositor invariants, and advanced `optics` override reference for `sklo`.
 
-## 1. Physical Laws Enforced by `sklo/core`
+## 1. Physical Laws Enforced by `@pavlonekrasov/sklo/core`
 
 ### Strict `h(0) = 0` Boundary Continuity
 - Every height profile `f(x)` (`circle`, `c2squircle`, `squircle`) satisfies `f(0) = 0`, `f(1) = 1`, and `f'(1) = 0`.

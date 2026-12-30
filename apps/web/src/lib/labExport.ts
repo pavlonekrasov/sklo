@@ -1,7 +1,7 @@
 // Builds what the lab's Export dialog copies: the tuned material as TSX or JSX, and a prompt for a coding agent.
 // Pure string building with type-only imports, so the package's contract test can run it in Node as is.
 
-import type { GlassMotionPreset, GlassVariant } from "sklo";
+import type { GlassMotionPreset, GlassVariant } from "@pavlonekrasov/sklo";
 
 /** What the lab and the component pages have a control for. Everything else keeps its default. */
 export interface TunedGlass {
@@ -21,7 +21,7 @@ export type ExportScope = "material" | "scene";
 export type ExportLanguage = "tsx" | "jsx";
 export type ExportFormat = ExportLanguage | "prompt";
 
-export const PACKAGE_NAME = "sklo";
+export const PACKAGE_NAME = "@pavlonekrasov/sklo";
 export const SKILL_SOURCE = "pavlonekrasov/sklo";
 
 export function exportFilename(scope: ExportScope, format: ExportFormat): string {

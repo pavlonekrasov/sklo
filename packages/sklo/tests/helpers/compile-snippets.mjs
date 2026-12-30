@@ -1,5 +1,5 @@
 // Type-checks generated snippets the way a user's project would: each snippet is its own .tsx file
-// that imports "sklo" by its published name, resolved through the site's
+// that imports "@pavlonekrasov/sklo" by its published name, resolved through the site's
 // node_modules link and the package.json `exports` map to the BUILT `dist/` typings, not to `src/`.
 // Icon libraries (lucide-react and the others the README shows) are dev dependencies of this
 // package, so anything the site can't resolve is looked up from here. Run `pnpm build:pkg` first.
@@ -62,7 +62,7 @@ export function compileSnippetsAgainstDist(snippets) {
         if (!out.resolvedModule && files.has(path.resolve(containingFile))) {
           out = ts.resolveModuleName(lit.text, packageAnchor, options, host, undefined, redirected);
         }
-        if ((lit.text === "sklo" || lit.text.startsWith("sklo/")) && out.resolvedModule) {
+        if ((lit.text === "@pavlonekrasov/sklo" || lit.text.startsWith("@pavlonekrasov/sklo/")) && out.resolvedModule) {
           resolved.add(path.resolve(out.resolvedModule.resolvedFileName));
         }
         return out;

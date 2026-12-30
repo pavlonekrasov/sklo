@@ -1,6 +1,6 @@
 const GITHUB_REPO = "pavlonekrasov/sklo";
 export const GITHUB_URL = `https://github.com/${GITHUB_REPO}`;
-export const NPM_URL = "https://www.npmjs.com/package/sklo";
+export const NPM_URL = "https://www.npmjs.com/package/@pavlonekrasov/sklo";
 export const SITE_URL = "https://sklo.pavlonekrasov.com";
 export const PACKAGE_VERSION = "3.0.0";
 

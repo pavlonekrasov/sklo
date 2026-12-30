@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { allResolvedToDist, compileSnippetsAgainstDist } from "./helpers/compile-snippets.mjs";
 
-const read = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
+const read = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const skill = read("../../../skills/sklo/SKILL.md");
 const reference = read("../../../skills/sklo/references/optical-reference.md");
 const pkg = JSON.parse(read("../package.json"));
@@ -118,7 +118,7 @@ test("SKILL.md /core import example only names real exports of src/core", () => 
   const coreExported = new Set(
     [...coreSource.matchAll(/^export (?:function|const|class|interface|type) (\w+)/gm)].map((m) => m[1]),
   );
-  const block = skill.match(/import \{([^}]*)\} from "sklo\/core";/)?.[1];
+  const block = skill.match(/import \{([^}]*)\} from "@pavlonekrasov\/sklo\/core";/)?.[1];
   assert.ok(block, "SKILL.md /core import block not found");
   const imported = [...block.matchAll(/\b(\w+)\b/g)].map((m) => m[1]);
   const missing = imported.filter((name) => !coreExported.has(name));

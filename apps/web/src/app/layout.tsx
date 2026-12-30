@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { GeistMono } from "geist/font/mono";
 import { GeistSerifRegular } from "geist/font/serif/regular";
-import "sklo/styles.css";
+import "@pavlonekrasov/sklo/styles.css";
 import { GITHUB_URL, NPM_URL, PACKAGE_VERSION, SITE_URL } from "@/lib/github";
 import { THEME_INIT_SCRIPT } from "@/lib/themeScript";
 import "./fonts/fallbacks.css";

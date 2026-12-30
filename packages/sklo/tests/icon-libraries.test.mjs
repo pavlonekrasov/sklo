@@ -75,7 +75,7 @@ test("README icon recipes for every library compile in each slot against dist/ a
   const snippets = rows.map(([library, imp, icon], i) => [
     `readme-recipe-${i}`,
     `import { useState } from "react";
-import { GlassButton, GlassSlider, GlassSwitch, GlassTabBar } from "sklo";
+import { GlassButton, GlassSlider, GlassSwitch, GlassTabBar } from "@pavlonekrasov/sklo";
 ${imp}
 
 // ${library}
@@ -103,7 +103,7 @@ export function Recipe() {
   snippets.push([
     "readme-icons-block",
     `import { useState } from "react";
-import { GlassButton, GlassTabBar } from "sklo";
+import { GlassButton, GlassTabBar } from "@pavlonekrasov/sklo";
 ${imports}
 
 export function Demo() {

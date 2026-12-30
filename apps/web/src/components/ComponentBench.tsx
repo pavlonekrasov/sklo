@@ -11,7 +11,7 @@ import {
   GlassSwitch,
   GlassTabBar,
   GlassToolbar,
-} from "sklo";
+} from "@pavlonekrasov/sklo";
 import { BENCH_TEXT, BenchPage, useBench } from "./BenchPage";
 import { CopyIcon, HeartIcon, HomeIcon, LayersIcon } from "./Icons";
 

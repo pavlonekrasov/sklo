@@ -7,10 +7,10 @@ Apple's Liquid Glass for the web: React controls that refract and light whatever
 ## Install
 
 ```bash
-npm install sklo
+npm install @pavlonekrasov/sklo
 ```
 
-Zero runtime dependencies: no provider, no wrapper, and no animation library. The 18 prebuilt components use React 18+, while `sklo/engine` (the WebGL2 engine and layer controllers) and `sklo/core` (math, springs, optics) have no framework dependency and can be adapted to any framework or plain DOM.
+Zero runtime dependencies: no provider, no wrapper, and no animation library. The 18 prebuilt components use React 18+, while `@pavlonekrasov/sklo/engine` (the WebGL2 engine and layer controllers) and `@pavlonekrasov/sklo/core` (math, springs, optics) have no framework dependency and can be adapted to any framework or plain DOM.
 
 For coding agents (Claude Code, Cursor, Codex, Antigravity), install the skill or point them at `/llms.txt`:
 
@@ -20,14 +20,14 @@ npx skills add pavlonekrasov/sklo
 
 ## Quick Start
 
-Import `sklo/styles.css` once at the root, then place any control on the page.
+Import `@pavlonekrasov/sklo/styles.css` once at the root, then place any control on the page.
 
 ```tsx
 "use client";
 
 import { useState, type CSSProperties } from "react";
-import { GlassButton, GlassTabBar } from "sklo";
-import "sklo/styles.css";
+import { GlassButton, GlassTabBar } from "@pavlonekrasov/sklo";
+import "@pavlonekrasov/sklo/styles.css";
 import { Heart, House, Layers, Search } from "lucide-react";
 
 const tabs = [

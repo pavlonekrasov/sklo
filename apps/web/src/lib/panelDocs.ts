@@ -63,8 +63,8 @@ export const PANEL_DOCS: readonly ComponentDocSpec[] = [
     example: `"use client";
 
 import { useState } from "react";
-import { GlassPopover, GlassSlider } from "sklo";
-import "sklo/styles.css";
+import { GlassPopover, GlassSlider } from "@pavlonekrasov/sklo";
+import "@pavlonekrasov/sklo/styles.css";
 
 export function ReadingOptions() {
   const [size, setSize] = useState(0.4);
@@ -127,8 +127,8 @@ export function ReadingOptions() {
     example: `"use client";
 
 import { useState } from "react";
-import { GlassAlert, GlassButton } from "sklo";
-import "sklo/styles.css";
+import { GlassAlert, GlassButton } from "@pavlonekrasov/sklo";
+import "@pavlonekrasov/sklo/styles.css";
 
 export function DeleteAlbum() {
   const [open, setOpen] = useState(false);
@@ -203,8 +203,8 @@ export function DeleteAlbum() {
     ],
     example: `"use client";
 
-import { GlassActionSheet } from "sklo";
-import "sklo/styles.css";
+import { GlassActionSheet } from "@pavlonekrasov/sklo";
+import "@pavlonekrasov/sklo/styles.css";
 
 export function CloseDraft() {
   return (
@@ -292,8 +292,8 @@ export function CloseDraft() {
     example: `"use client";
 
 import { useState } from "react";
-import { GlassButton, GlassSheet } from "sklo";
-import "sklo/styles.css";
+import { GlassButton, GlassSheet } from "@pavlonekrasov/sklo";
+import "@pavlonekrasov/sklo/styles.css";
 
 export function Filters() {
   const [open, setOpen] = useState(false);
@@ -386,9 +386,9 @@ export function Filters() {
     ],
     example: `"use client";
 
-import { GlassSidebar } from "sklo";
+import { GlassSidebar } from "@pavlonekrasov/sklo";
 import { useRouter } from "next/navigation";
-import "sklo/styles.css";
+import "@pavlonekrasov/sklo/styles.css";
 
 export function Pages() {
   const router = useRouter();

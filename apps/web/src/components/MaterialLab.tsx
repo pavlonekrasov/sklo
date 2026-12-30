@@ -18,7 +18,7 @@ import {
   type GlassMotionPreset,
   type GlassTabItem,
   type GlassVariant,
-} from "sklo";
+} from "@pavlonekrasov/sklo";
 import { CopyCodeDrawer } from "./CopyCodeDrawer";
 import {
   ArrowLeftIcon,

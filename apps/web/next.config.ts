@@ -8,7 +8,7 @@ const hasLandingPage = existsSync(join(process.cwd(), "src/app/(docs)/page.tsx")
 const COMPONENTS = "button|menu|segmented-control|slider|switch|tab-bar|scroll-edge";
 
 const nextConfig: NextConfig = {
-  transpilePackages: ["sklo"],
+  transpilePackages: ["@pavlonekrasov/sklo"],
   // A running server would write its revalidated pages over those of a build made since it started.
   experimental: { isrFlushToDisk: false },
   async redirects() {

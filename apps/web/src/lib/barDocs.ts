@@ -39,8 +39,8 @@ export const BAR_DOCS: readonly ComponentDocSpec[] = [
     ],
     example: `"use client";
 
-import { GlassButton, GlassMenu, GlassToolbar } from "sklo";
-import "sklo/styles.css";
+import { GlassButton, GlassMenu, GlassToolbar } from "@pavlonekrasov/sklo";
+import "@pavlonekrasov/sklo/styles.css";
 
 export function NoteToolbar() {
   return (
@@ -132,8 +132,8 @@ export function NoteToolbar() {
     ],
     example: `"use client";
 
-import { GlassSearchField } from "sklo";
-import "sklo/styles.css";
+import { GlassSearchField } from "@pavlonekrasov/sklo";
+import "@pavlonekrasov/sklo/styles.css";
 
 export function PageSearch() {
   return <GlassSearchField placeholder="Search notes" onSearch={(text) => console.log(text)} />;

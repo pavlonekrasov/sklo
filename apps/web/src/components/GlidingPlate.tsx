@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { RowMark } from "sklo/core";
+import { RowMark } from "@pavlonekrasov/sklo/core";
 
 /** Seconds. After a longer gap than this the page was away. */
 const LONGEST_FRAME = 0.1;

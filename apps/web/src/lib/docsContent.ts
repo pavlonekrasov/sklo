@@ -6,15 +6,15 @@ import { PANEL_DOCS } from "./panelDocs";
 export type PackageManagerId = "npm" | "pnpm" | "yarn" | "bun";
 
 export const INSTALL_COMMANDS: Record<PackageManagerId, string> = {
-  npm: "npm install sklo",
-  pnpm: "pnpm add sklo",
-  yarn: "yarn add sklo",
-  bun: "bun add sklo",
+  npm: "npm install @pavlonekrasov/sklo",
+  pnpm: "pnpm add @pavlonekrasov/sklo",
+  yarn: "yarn add @pavlonekrasov/sklo",
+  bun: "bun add @pavlonekrasov/sklo",
 };
 
 export const AGENT_SKILL_CMD = "npx skills add pavlonekrasov/sklo";
 
-export const LAYOUT_SNIPPET = `import "sklo/styles.css";
+export const LAYOUT_SNIPPET = `import "@pavlonekrasov/sklo/styles.css";
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -28,7 +28,7 @@ export const CORE_SNIPPET = `import {
   AnalyticalSpring,
   AnalyticalSpringSpec,
   resolveGlassConfig,
-} from "sklo/core";
+} from "@pavlonekrasov/sklo/core";
 
 // Nothing in here touches the DOM, so it runs in Node, workers and Server Components.
 const material = resolveGlassConfig({ variant: "clear", refraction: 0.8 });
@@ -44,8 +44,8 @@ export function buildQuickStartSnippet(variant: string): { code: string; highlig
   const tuned = variant !== "regular";
   const lines = [
     `import { useState } from "react";`,
-    `import { GlassButton, GlassTabBar } from "sklo";`,
-    `import "sklo/styles.css";`,
+    `import { GlassButton, GlassTabBar } from "@pavlonekrasov/sklo";`,
+    `import "@pavlonekrasov/sklo/styles.css";`,
     ``,
     `const tabs = [`,
     `  { id: "home", label: "Home" },`,
@@ -156,8 +156,8 @@ const CONTROL_DOCS: readonly ComponentDocSpec[] = [
     ],
     example: `"use client";
 
-import { GlassButton } from "sklo";
-import "sklo/styles.css";
+import { GlassButton } from "@pavlonekrasov/sklo";
+import "@pavlonekrasov/sklo/styles.css";
 
 export function ActionButton() {
   return <GlassButton onClick={() => console.log("Clicked")}>Save changes</GlassButton>;
@@ -228,8 +228,8 @@ export function ActionButton() {
     ],
     example: `"use client";
 
-import { GlassMenu } from "sklo";
-import "sklo/styles.css";
+import { GlassMenu } from "@pavlonekrasov/sklo";
+import "@pavlonekrasov/sklo/styles.css";
 
 export function MoreMenu() {
   return (
@@ -291,8 +291,8 @@ export function MoreMenu() {
     example: `"use client";
 
 import { useState } from "react";
-import { GlassSegmentedControl, type GlassSegmentItem } from "sklo";
-import "sklo/styles.css";
+import { GlassSegmentedControl, type GlassSegmentItem } from "@pavlonekrasov/sklo";
+import "@pavlonekrasov/sklo/styles.css";
 
 const ranges: readonly GlassSegmentItem[] = [
   { id: "day", label: "Day" },
@@ -370,8 +370,8 @@ export function RangePicker() {
     example: `"use client";
 
 import { useState } from "react";
-import { GlassSlider } from "sklo";
-import "sklo/styles.css";
+import { GlassSlider } from "@pavlonekrasov/sklo";
+import "@pavlonekrasov/sklo/styles.css";
 
 export function LevelSlider() {
   const [level, setLevel] = useState(0.64);
@@ -430,8 +430,8 @@ export function LevelSlider() {
     example: `"use client";
 
 import { useState } from "react";
-import { GlassSwitch } from "sklo";
-import "sklo/styles.css";
+import { GlassSwitch } from "@pavlonekrasov/sklo";
+import "@pavlonekrasov/sklo/styles.css";
 
 export function FeatureSwitch() {
   const [enabled, setEnabled] = useState(true);
@@ -505,9 +505,9 @@ export function FeatureSwitch() {
     example: `"use client";
 
 import { useState } from "react";
-import { GlassTabBar, type GlassTabItem } from "sklo";
+import { GlassTabBar, type GlassTabItem } from "@pavlonekrasov/sklo";
 import { Heart, House, Layers, Search } from "lucide-react";
-import "sklo/styles.css";
+import "@pavlonekrasov/sklo/styles.css";
 
 const tabs: readonly GlassTabItem[] = [
   { id: "home", label: "Home", icon: <House /> },
@@ -567,8 +567,8 @@ export function MainTabs() {
     ],
     example: `"use client";
 
-import { GlassScrollEdge } from "sklo";
-import "sklo/styles.css";
+import { GlassScrollEdge } from "@pavlonekrasov/sklo";
+import "@pavlonekrasov/sklo/styles.css";
 
 export function PageScrollEdge() {
   return <GlassScrollEdge position="bottom" tintColor="var(--bg, #faf8f4)" />;
@@ -709,7 +709,7 @@ export const AI_ENDPOINTS = [
 ] as const;
 
 export const AI_STARTER_PROMPT = `Add a floating Liquid Glass tab bar and action button for this app's main navigation.
-Read ${SITE_URL}/llms.txt first, install sklo, import sklo/styles.css once at the root, use the app's own routes and icons, and do not fake glass with backdrop-filter.`;
+Read ${SITE_URL}/llms.txt first, install @pavlonekrasov/sklo, import @pavlonekrasov/sklo/styles.css once at the root, use the app's own routes and icons, and do not fake glass with backdrop-filter.`;
 
 function renderPropsMarkdown(rows: readonly PropRow[]): string[] {
   return [
@@ -807,8 +807,8 @@ export function buildLlmsTxt(): string {
     ``,
     `## Rules for AI agents`,
     ``,
-    `1. Install \`sklo\` (zero runtime dependencies; React 18+ for the prebuilt components, or \`sklo/engine\` and \`sklo/core\` in any framework). Never imitate refraction with \`backdrop-filter: blur()\`, custom CSS boxes, or hand-written shaders.`,
-    `2. Import \`sklo/styles.css\` once at the root. Never copy or edit it. Mark component files with \`"use client"\` in the Next.js App Router.`,
+    `1. Install \`@pavlonekrasov/sklo\` (zero runtime dependencies; React 18+ for the prebuilt components, or \`@pavlonekrasov/sklo/engine\` and \`@pavlonekrasov/sklo/core\` in any framework). Never imitate refraction with \`backdrop-filter: blur()\`, custom CSS boxes, or hand-written shaders.`,
+    `2. Import \`@pavlonekrasov/sklo/styles.css\` once at the root. Never copy or edit it. Mark component files with \`"use client"\` in the Next.js App Router.`,
     `3. No provider or wrapper exists: place controls directly in the app's layout and spread one shared \`GlassMaterialProps\` object across them.`,
     `4. Reserve glass for the functional control layer (navigation bars, toolbars, menus, popovers, alerts, key floating buttons, switches, sliders). Keep backgrounds, cards, lists, and articles solid, and never stack glass on glass.`,
     `5. Replace placeholder labels, items, icons, and routes from examples with the app's own.`,
@@ -861,11 +861,11 @@ export function buildLlmsFullTxt(): string {
     ``,
     `Call \`acquireProMotion120Hz()\` inside an effect on iOS/iPadOS. It returns a cleanup function, runs only while glass moves or scrolls, and stays off under \`prefers-reduced-motion: reduce\`.`,
     ``,
-    `## Framework-Agnostic Engine (\`sklo/engine\`)`,
+    `## Framework-Agnostic Engine (\`@pavlonekrasov/sklo/engine\`)`,
     ``,
-    `\`sklo/engine\` exports \`GlassEngine\` and the layer controllers (\`ButtonLayer\`, \`TabBarLayer\`, \`MenuLayer\`, \`PanelLayer\`, \`SearchLayer\`, \`SliderLayer\`, \`SwitchLayer\`) with zero React or framework dependencies, so the components can be adapted to Vue, Svelte, Solid, Web Components, or plain DOM.`,
+    `\`@pavlonekrasov/sklo/engine\` exports \`GlassEngine\` and the layer controllers (\`ButtonLayer\`, \`TabBarLayer\`, \`MenuLayer\`, \`PanelLayer\`, \`SearchLayer\`, \`SliderLayer\`, \`SwitchLayer\`) with zero React or framework dependencies, so the components can be adapted to Vue, Svelte, Solid, Web Components, or plain DOM.`,
     ``,
-    `## Pure Core Entrypoint (\`sklo/core\`)`,
+    `## Pure Core Entrypoint (\`@pavlonekrasov/sklo/core\`)`,
     ``,
     "```ts",
     CORE_SNIPPET,

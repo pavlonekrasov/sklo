@@ -5,7 +5,7 @@ import {
   formatCssColor,
   type GlassMotionPreset,
   type GlassVariant,
-} from "sklo";
+} from "@pavlonekrasov/sklo";
 
 type Range = [number, number, number, number];
 

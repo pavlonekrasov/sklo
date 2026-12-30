@@ -6,28 +6,28 @@ version: 3.0.0
 
 # sklo
 
-Build Apple iOS 26 Liquid Glass controls on the web with `sklo`. One WebGL2 engine draws all glass on the page in Chrome, Edge, Safari, Firefox, and every browser on iOS 16+. CSS frosted glass takes over on the server, without WebGL2, over unreadable cross-origin pixels, and for Reduce Transparency, Increase Contrast, and forced colors.
+Build Apple iOS 26 Liquid Glass controls on the web with `@pavlonekrasov/sklo`. One WebGL2 engine draws all glass on the page in Chrome, Edge, Safari, Firefox, and every browser on iOS 16+. CSS frosted glass takes over on the server, without WebGL2, over unreadable cross-origin pixels, and for Reduce Transparency, Increase Contrast, and forced colors.
 
 Machine-readable docs live at `https://sklo.pavlonekrasov.com/llms.txt` (index), `/llms-full.txt` (full reference), and `/docs/<slug>.md` (per component).
 
 ## Rules
 
 1. **Install the package; never fake glass.** Do not imitate refraction with `backdrop-filter: blur()`, custom CSS borders, or hand-rolled shaders.
-2. **Import `sklo/styles.css` once.** Put it in the root layout or entry module; never copy or rewrite its CSS.
+2. **Import `@pavlonekrasov/sklo/styles.css` once.** Put it in the root layout or entry module; never copy or rewrite its CSS.
 3. **Copy composition from examples, not placeholder text.** Replace example labels, items, icons, and routes with the app's own.
 4. **Glass is the control layer, not content.** Follow Apple's HIG ([Materials](https://developer.apple.com/design/human-interface-guidelines/materials), [Adopting Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass)): use glass for floating navigation bars, sidebars, toolbars, menus, popovers, alerts, sheets, key buttons, selects, steppers, switches, and sliders. Keep backgrounds, cards, lists, and articles solid, and never stack glass on glass.
 
 ## Setup
 
-Zero runtime dependencies: no animation library, no provider, no wrapper, and no `<head>` script. The prebuilt components use React 18+, while `sklo/engine` and `sklo/core` have no framework dependency and can be adapted to any framework or plain DOM.
+Zero runtime dependencies: no animation library, no provider, no wrapper, and no `<head>` script. The prebuilt components use React 18+, while `@pavlonekrasov/sklo/engine` and `@pavlonekrasov/sklo/core` have no framework dependency and can be adapted to any framework or plain DOM.
 
 ```bash
-npm install sklo
-# or: pnpm add sklo
+npm install @pavlonekrasov/sklo
+# or: pnpm add @pavlonekrasov/sklo
 ```
 
 ```tsx
-import "sklo/styles.css";
+import "@pavlonekrasov/sklo/styles.css";
 ```
 
 All components are client components. In the Next.js App Router, render them from a file that starts with `"use client"`.
@@ -47,7 +47,7 @@ import {
   GlassTabBar,
   type GlassMaterialProps,
   type GlassTabItem,
-} from "sklo";
+} from "@pavlonekrasov/sklo";
 import { Ellipsis, Heart, House, Search } from "lucide-react";
 
 const glass: GlassMaterialProps = { variant: "regular" };
@@ -165,9 +165,9 @@ useEffect(() => acquireProMotion120Hz(), []);
 
 ## Framework-Agnostic Engine & Pure Core
 
-`sklo/engine` exposes `GlassEngine` and the seven layer controllers (`ButtonLayer`, `TabBarLayer`, `MenuLayer`, `PanelLayer`, `SearchLayer`, `SliderLayer`, `SwitchLayer`) with zero React or framework dependencies, so the glass engine can be wired into Vue, Svelte, Solid, Web Components, or plain DOM.
+`@pavlonekrasov/sklo/engine` exposes `GlassEngine` and the seven layer controllers (`ButtonLayer`, `TabBarLayer`, `MenuLayer`, `PanelLayer`, `SearchLayer`, `SliderLayer`, `SwitchLayer`) with zero React or framework dependencies, so the glass engine can be wired into Vue, Svelte, Solid, Web Components, or plain DOM.
 
-`sklo/core` has zero React or DOM dependencies, so it runs in Node, workers, and Server Components:
+`@pavlonekrasov/sklo/core` has zero React or DOM dependencies, so it runs in Node, workers, and Server Components:
 
 ```ts
 import {
@@ -176,14 +176,14 @@ import {
   buildClampTable,
   resolveGlassConfig,
   solveAdaptiveLegibility,
-} from "sklo/core";
+} from "@pavlonekrasov/sklo/core";
 ```
 
 ## Coming from Version 2
 
-Version 3 ships as `sklo` (replacing `@pavlonekrasov/liquid-glass-web`).
+Version 3 ships as `@pavlonekrasov/sklo` (replacing `@pavlonekrasov/liquid-glass-web`).
 
-| Version 2 (`@pavlonekrasov/liquid-glass-web`) | Version 3 (`sklo`) |
+| Version 2 (`@pavlonekrasov/liquid-glass-web`) | Version 3 (`@pavlonekrasov/sklo`) |
 | --- | --- |
 | The stage component and its `Chrome` slot | Remove both. Spread material props on controls and position them with your own layout. |
 | The container that merged controls, and the plain glass surface | Remove them. App panels and cards stay solid. |
