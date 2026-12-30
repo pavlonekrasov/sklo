@@ -8,7 +8,7 @@ Apple's **Liquid Glass** for the web: React components that refract and light wh
 npm install sklo
 ```
 
-Zero runtime dependencies. The components need React 18 or later; `sklo/engine` and `sklo/core` run without React.
+Zero runtime dependencies. The 18 prebuilt components use React 18 or later; `sklo/engine` and `sklo/core` have no framework dependency and can be adapted to any framework or plain DOM.
 
 ## Usage
 

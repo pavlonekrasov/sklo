@@ -10,7 +10,7 @@ Apple's Liquid Glass for the web: React controls that refract and light whatever
 npm install sklo
 ```
 
-Zero runtime dependencies. The components need React 18+ (no provider, no wrapper, no animation library); `sklo/engine` and `sklo/core` run without React.
+Zero runtime dependencies: no provider, no wrapper, and no animation library. The 18 prebuilt components use React 18+, while `sklo/engine` (the WebGL2 engine and layer controllers) and `sklo/core` (math, springs, optics) have no framework dependency and can be adapted to any framework or plain DOM.
 
 For coding agents (Claude Code, Cursor, Codex, Antigravity), install the skill or point them at `/llms.txt`:
 
