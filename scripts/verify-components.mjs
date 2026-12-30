@@ -69,6 +69,16 @@ async function toolbar(engine, browser) {
       if (way.join() !== `ahead,${name},popover`) wrong.push(`${name}: ${way.join(" ")}`);
     }
     check(engine, `Toolbar: after a click, Shift+Tab goes to what is before it, and Tab back and on (${dir})`, wrong.length === 0, wrong.join("; "));
+
+    // As the Cancel of a search field is until somebody types.
+    await page.evaluate(() => (document.querySelector("#theirs").inert = true));
+    await page.locator("#toolbar button").first().focus();
+    const past = [];
+    for (const key of [back, ahead]) {
+      await page.keyboard.press(key);
+      past.push(await focused(page));
+    }
+    check(engine, `Toolbar: the arrow keys go past what is inert (${dir})`, past.join() === "done,Bold", past.join(" "));
     check(engine, `Toolbar: no errors (${dir})`, errors.length === 0, errors.slice(0, 2).join("; "));
     await close();
   }

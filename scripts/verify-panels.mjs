@@ -44,6 +44,12 @@ async function up(page, which) {
   return film(page, 100, tops);
 }
 
+/** Lets some ms go by, on the page's own clock too if that stands still. */
+async function pause(page, ms) {
+  await page.waitForTimeout(ms);
+  await film(page, Math.ceil((ms * 60) / 1000), tops);
+}
+
 /**
  * Moves the mouse, or in Chrome a finger, from `x`, `y` by `dy` px in steps of a frame each. Lets go unless it `stays`. If it stands
  * `still` for some ms before that, it throws nothing, and otherwise it lets go right after its last step.
@@ -63,7 +69,7 @@ async function pull(page, x, y, dy, { frames = 10, finger = null, stays = false,
     else await page.mouse.move(x, at);
     if (i < frames || stays || still) seen.push(...(await film(page, 1, tops)));
   }
-  if (still) await page.waitForTimeout(still);
+  if (still) await pause(page, still);
   if (stays) return seen;
   if (finger) await touch("touchEnd", 0);
   else await page.mouse.up();
@@ -107,7 +113,7 @@ async function sheet(engine, browser) {
   const { top } = lowered;
   let seen = await pull(page, 195, top + 40, -120, { frames: 8, stays: true });
   check(engine, "Sheet: goes with the finger, px by px, once that has gone 8 px", near(seen.at(-1), top - 112), `${top} ${seen.at(-1)}`);
-  await page.waitForTimeout(150);
+  await pause(page, 150);
   await page.mouse.up();
   let back = await film(page, 90, tops);
   check(engine, "Sheet: let go near a height, it goes back there", near(back.at(-1), top) && leap([seen.at(-1), ...back]) < 40, back.slice(0, 14).map(Math.round).join(" "));
@@ -117,7 +123,7 @@ async function sheet(engine, browser) {
   check(engine, "Sheet: and goes on as fast as it was thrown", back[0] - seen.at(-1) < 0 && leap([...seen, ...back]) < 110, [...seen, "|", ...back.slice(0, 8)].map((v) => (v === "|" ? v : Math.round(v))).join(" "));
   seen = await pull(page, 195, 62, -58, { frames: 6, stays: true });
   check(engine, "Sheet: past the top it gives a little, and no more", seen.at(-1) < 0 && seen.at(-1) > -40, `${seen.at(-1)}`);
-  await page.waitForTimeout(150);
+  await pause(page, 150);
   await page.mouse.up();
   await film(page, 60, tops);
 
@@ -180,7 +186,7 @@ async function turned(engine, browser) {
   const caught = await page.evaluate(tops);
   const held = await pull(page, 195, caught + 40, -30, { frames: 6, stays: true });
   check(engine, "Sheet: caught on its way up, it stays under the finger", near(held.at(-1), caught - 30) && leap([caught, ...held]) < 6, [caught, ...held].map(Math.round).join(" "));
-  await page.waitForTimeout(150);
+  await pause(page, 150);
   await page.mouse.up();
   const on = await film(page, 90, tops);
   check(engine, "Sheet: and goes on from there", leap([held.at(-1), ...on]) < 75, on.slice(0, 12).map(Math.round).join(" "));
@@ -380,6 +386,38 @@ async function wide(engine, browser) {
   await close();
 }
 
+/**
+ * From what was clicked on a panel, Shift+Tab goes to the stop before it, and Tab from the last one to the first.
+ * In WebKit a click on a button leaves the focus on the panel, and a click on text does everywhere.
+ */
+async function tabKey(engine, browser) {
+  const PANELS = [
+    ["Sheet", "/lab/panels", "#sheet", SHEET, [["text=Notes", "Close"], ["text=Done", "Close"], ["#font", "find"], ["#last", "Name"], ["#last", "Close", "Tab"]]],
+    ["Action sheet", "/lab/panels", "#ask", ASK, [["text=Save draft", "Delete draft"], ["text=Cancel", "Save draft"], ["text=Cancel", "Delete draft", "Tab"]]],
+    // Between the field and the first heading is the field's Cancel, which can't be seen, and is no stop.
+    ["Sidebar", "/lab/panels", "#nav", "#nav-panel", [["text=Library", "nav-find"], ["text=Empty bin", "Archive"], ["text=Help", "nav-find", "Tab"]]],
+    ["Popover", "/lab/components", "#popover", "#popover-panel", [["text=Done", "nested"], ["text=Done", "Offline", "Tab"]]],
+    ["Alert", "/lab/components", "#ask", "[role=alertdialog]", [["text=Allow >> nth=-1", "Not now"], ["text=Allow >> nth=-1", "Not now", "Tab"]]],
+  ];
+  await sideBySide(PANELS, async ([name, path, opener, panel, ways]) => {
+    const { page, errors, close } = await openBench(browser, path, opener);
+    await page.locator(opener).click();
+    await rest(page, panel);
+    // Or the panel would close.
+    await page.evaluate(() => window.addEventListener("click", (event) => (event.preventDefault(), event.stopImmediatePropagation()), true));
+    const wrong = [];
+    for (const [from, right, key = "Shift+Tab"] of ways) {
+      await page.locator(`${panel} >> ${from}`).first().click();
+      await page.keyboard.press(key);
+      const to = await focused(page);
+      if (to !== right) wrong.push(`${key} from ${from}: ${to.slice(0, 20)}, not ${right}`);
+    }
+    check(engine, `${name}: after a click on it, Shift+Tab goes to what is before that, and Tab goes round`, wrong.length === 0, wrong.join("; "));
+    check(engine, `${name}: no errors with the Tab key`, errors.length === 0, errors[0]);
+    await close();
+  });
+}
+
 /** Everything on it can be read, at both heights, and what lies on it sees it and not the page. */
 async function reads(engine, browser) {
   await sideBySide(HARD_PAGES, async ([colorScheme, backdrop]) => {
@@ -536,5 +574,5 @@ async function leaks(engine, browser) {
   await close();
 }
 
-const parts = { sheet, turned, scrolling, kept, wide, ask, reads, narrow, settings, leaks };
+const parts = { sheet, turned, scrolling, kept, wide, tabKey, ask, reads, narrow, settings, leaks };
 await runParts(parts, { engines, names, check, finish });

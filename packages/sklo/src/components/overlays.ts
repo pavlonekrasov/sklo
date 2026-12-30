@@ -17,6 +17,8 @@ export interface Overlay {
 }
 
 const open: Overlay[] = [];
+/** What was last pressed while a panel was open. */
+let pressed: Node | null = null;
 
 function onKey(event: KeyboardEvent): void {
   if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
@@ -46,6 +48,7 @@ function swallowRest(press: Event): void {
 }
 
 function onPress(press: Event): void {
+  pressed = press.target as Node;
   // From the top down, until one of them has it: each may close, which changes the list.
   for (const overlay of [...open].reverse()) {
     if (overlay.holds(press.target as Node)) return;
@@ -85,6 +88,7 @@ export function openOverlay(overlay: Overlay): () => void {
     open.splice(open.indexOf(overlay), 1);
     if (overlay.modal) keepApart();
     if (open.length > 0) return;
+    pressed = null;
     window.removeEventListener("keydown", onKey);
     window.removeEventListener("pointerdown", onPress, true);
   };
@@ -116,7 +120,7 @@ const TABBABLE =
 /** What Tab stops at in `panel`, in order. */
 export function tabStops(panel: HTMLElement): HTMLElement[] {
   return Array.from(panel.querySelectorAll<HTMLElement>(TABBABLE)).filter(
-    (element) => element.tabIndex >= 0 && !element.matches(":disabled, [inert] *") && element.getClientRects().length > 0,
+    (element) => element.tabIndex >= 0 && !element.matches(":disabled, [inert], [inert] *") && element.getClientRects().length > 0,
   );
 }
 
@@ -125,12 +129,16 @@ export function loopTab(event: { key: string; shiftKey: boolean; preventDefault(
   if (event.key !== "Tab" || !panel) return;
   const stops = tabStops(panel);
   const at = document.activeElement;
-  const [first, last] = [stops[0], stops[stops.length - 1]];
-  const [end, start] = event.shiftKey ? [first, last] : [last, first];
-  if (stops.length > 0 && at !== end && at !== panel) return;
-  if (at === panel && !event.shiftKey && stops.length > 0) return;
+  if (stops.length > 0 && !panel.contains(at)) return;
+  // A press on text leaves the focus on the panel, and in WebKit one on a button does too: Tab goes on from there.
+  const from = at === panel && panel.contains(pressed) ? pressed : at;
+  const side = event.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+  const ahead = stops.filter((stop) => !stop.contains(from) && from && from.compareDocumentPosition(stop) & side);
+  // The browser finds the next one, except back from a press in WebKit, where it would be the button that was pressed.
+  if (ahead.length > 0 && !(event.shiftKey && at === panel)) return;
   event.preventDefault();
-  (start ?? panel).focus();
+  const last = (some: HTMLElement[]) => some[some.length - 1];
+  ((event.shiftKey ? (last(ahead) ?? last(stops)) : stops[0]) ?? panel).focus();
 }
 
 /** What the focus is on its way back to, from a panel that has just closed. */

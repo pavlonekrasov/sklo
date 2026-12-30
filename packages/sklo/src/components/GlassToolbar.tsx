@@ -28,7 +28,7 @@ const TAKES_ARROWS = 'input, select, textarea, [contenteditable], [role="slider"
 
 const itemsOf = (toolbar: HTMLElement) =>
   Array.from(toolbar.querySelectorAll<HTMLElement>(ITEMS)).filter(
-    (item) => !item.matches(":disabled, [inert] *") && item.getClientRects().length > 0,
+    (item) => !item.matches(":disabled, [inert], [inert] *") && item.getClientRects().length > 0,
   );
 
 /** Tab stops once at a toolbar, at the item that had the focus last. */
