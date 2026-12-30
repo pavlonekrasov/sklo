@@ -129,6 +129,12 @@
   -webkit-user-select: none;
 }
 
+/* Drawn glass takes a moment to turn light or dark, but a plain pane turns at once: a label still on its
+   way would be dark on dark. */
+.sklo-button:where([data-glass-mode="frost"], [data-glass-mode="frost"] *) {
+  transition: none;
+}
+
 .sklo-button--sm {
   padding: 0 16px;
   font-size: 0.8125rem;

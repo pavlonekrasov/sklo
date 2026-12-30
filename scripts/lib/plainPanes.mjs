@@ -6,6 +6,20 @@ import { weakOnGlass } from "./contrast.mjs";
 const DESK = { width: 1280, height: 820 };
 const PHONE = { width: 390, height: 760 };
 
+/** Notes on every frame which labels on plain panes are still on their way to another colour, while their pane is there. */
+const watchLate = () => {
+  const late = (window.__late = new Set());
+  const look = () => {
+    for (const { transitionProperty, effect } of document.getAnimations()) {
+      if (transitionProperty !== "color") continue;
+      const label = effect.target;
+      if (label.closest(".sklo-glass-surface")?.dataset.glassMode === "frost") late.add(label.textContent.trim().slice(0, 24) || label.getAttribute("aria-label"));
+    }
+    requestAnimationFrame(look);
+  };
+  look();
+};
+
 /** Goes through the pages of `slugs` by their links in one light and one dark theme, and opens what they open. */
 async function tour(browser, slugs, { features, contrast, isDeaf }) {
   const context = await browser.newContext({ viewport: DESK, colorScheme: "light" });
@@ -45,6 +59,7 @@ async function tour(browser, slugs, { features, contrast, isDeaf }) {
   if (features) await (await context.newCDPSession(page)).send("Emulation.setEmulatedMedia", { features });
   if (isDeaf) await page.reload({ waitUntil: "load" });
   await page.waitForFunction(() => !document.querySelector('[data-glass-mode^="gl"]') && document.querySelector('[data-glass-mode="frost"]'));
+  await page.evaluate(watchLate);
   for (const slug of slugs) {
     await page.locator(`.docs-sidebar a[href="/components/${slug}"]`).click();
     await page.waitForFunction((path) => location.pathname === path && document.querySelector(".component-workbench__frame"), `/components/${slug}`);
@@ -55,8 +70,9 @@ async function tour(browser, slugs, { features, contrast, isDeaf }) {
   await page.evaluate(() => scrollTo(0, 0));
   await page.waitForTimeout(250);
   await both("phone");
+  const late = await page.evaluate(() => [...window.__late]);
   await context.close();
-  return { labels, weak };
+  return { labels, weak, late };
 }
 
 /** Everything on a control can be read where nothing draws its glass, also after a theme switch, and if it comes later. */
@@ -67,8 +83,9 @@ export async function checkPlainPanes(name, browser, slugs, check) {
   if (name.startsWith("chrome")) settings.push(["Reduce Transparency", { features: [{ name: "prefers-reduced-transparency", value: "reduce" }] }]);
   await Promise.all(
     settings.map(async ([setting, options]) => {
-      const { labels, weak } = await tour(browser, slugs, options);
+      const { labels, weak, late } = await tour(browser, slugs, options);
       check(name, `${setting}: every label (≥ 4.5) and icon (≥ 3) on ${slugs.length} component pages can be read`, labels > slugs.length * 8 && !Object.keys(weak).length, `${labels} read; ${JSON.stringify(weak)}`);
+      check(name, `${setting}: a label turns light or dark together with its pane`, late.length === 0, late.slice(0, 6).join(", "));
     }),
   );
 }
