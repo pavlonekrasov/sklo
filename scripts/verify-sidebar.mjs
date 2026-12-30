@@ -273,7 +273,11 @@ async function narrow(engine, browser) {
     check(engine, `320 px, ${dir}, long texts: it stays on the screen, at the side its button is on`, state.inside && state.out === 0 && state.low >= 44 && state.side === (dir === "rtl" ? "right" : "left"), JSON.stringify(state));
     await page.mouse.move(160, 400);
     await page.mouse.wheel(0, 900);
-    await page.waitForFunction((q) => document.querySelector(q).scrollTop > 100, BAR);
+    // Some browsers take a moment for that, so it is over at the end and not on the way there.
+    await page.waitForFunction((q) => {
+      const { scrollTop, scrollHeight, clientHeight } = document.querySelector(q);
+      return scrollTop > 100 && scrollTop + clientHeight >= scrollHeight - 1;
+    }, BAR);
     const last = await page.locator(row("Help")).boundingBox();
     check(engine, `320 px, ${dir}: its last page can be scrolled to`, last.y + last.height <= PHONE.height - 16, String(last.y));
     await drag(page, [160, 300], dir === "rtl" ? 130 : -130);
