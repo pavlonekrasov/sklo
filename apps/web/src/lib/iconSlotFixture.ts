@@ -1,8 +1,8 @@
-import type { GlassIconDescriptor, GlassTabItem } from "@pavlonekrasov/liquid-glass-web";
+import type { GlassIconDescriptor, GlassTabItem } from "sklo";
 
 // `/lab?icons=gradient` draws every icon slot from descriptors, for scripts/verify-icon-slots.mjs.
-// Every tab icon defines the same ids ("g" and "c"), and the tab bar draws each icon twice (bar and
-// loupe ghost), so a gradient that goes missing anywhere means ids weren't scoped per copy.
+// Every tab icon defines the same ids ("g" and "c"), and the tab bar has each icon twice (selected and
+// not), so a gradient that goes missing anywhere means ids weren't scoped per copy.
 
 const gradientIcon = (from: string, to: string): GlassIconDescriptor => ({
   kind: "svg",
@@ -26,7 +26,7 @@ export const FIXTURE_TABS: readonly GlassTabItem[] = ["Home", "Search", "Saved",
   activeIcon: FIXTURE_ACTIVE_ICON,
 }));
 
-/** Stroked path glyphs for the orb, switch and slider. */
+/** Stroked path glyphs for the round button, switch and slider. */
 export const FIXTURE_SEARCH: GlassIconDescriptor = { kind: "path", d: ["M11 4.25a6.75 6.75 0 1 0 0 13.5 6.75 6.75 0 0 0 0-13.5Z", "M16.2 16.2 20.5 20.5"] };
 export const FIXTURE_CHECK: GlassIconDescriptor = { kind: "path", d: "M5 12.5 10 17 19 7" };
 export const FIXTURE_CROSS: GlassIconDescriptor = { kind: "path", d: ["M6 6l12 12", "M18 6 6 18"] };

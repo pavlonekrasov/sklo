@@ -2,7 +2,7 @@ name: CI
 
 # Every branch gets CI, not only main: a push to any branch runs it, and so does every pull
 # request whatever its base, so stacked PRs show checks too. Guarded by
-# packages/liquid-glass-web/tests/ci-contract.test.mjs (AGENTS.md, "CI on every branch").
+# packages/sklo/tests/ci-contract.test.mjs (AGENTS.md, "CI on every branch").
 on:
   push:
     branches: ["**"]
@@ -37,15 +37,39 @@ jobs:
       - run: pnpm test
       - run: pnpm publint
 
+  # One job for each, side by side: without a GPU they take too long for one, and what fails in one of
+  # them would hide what is wrong in the next.
   browsers:
-    name: Icon slots in Chrome, WebKit and Firefox
+    name: ${{ matrix.name }} in Chrome, WebKit and Firefox
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Icon slots
+            output: verify-icon-slots
+            run: pnpm verify:icons
+          - name: Motion
+            output: verify-motion
+            run: pnpm verify:motion
+          - name: Components
+            output: verify-components
+            run: pnpm verify:components
+          - name: Panels
+            output: verify-panels
+            run: pnpm verify:panels
+          - name: Sidebar
+            output: verify-sidebar
+            run: pnpm verify:sidebar
+          - name: Choices
+            output: verify-choices
+            run: pnpm verify:choices
     env:
       # Playwright's own Firefox. Locally the scripts default to the system Firefox (moz-firefox).
       FIREFOX_CHANNEL: ""
       BASE_URL: http://127.0.0.1:3010
-      # No GPU on the runner: Chrome draws Tier 0 in software and its first /lab load takes 45 to
+      # No GPU on the runner: Chrome draws WebGL in software and its first /lab load takes 45 to
       # 49 s, past the scripts' 30 s default. Locally the default stays 30 s.
       VERIFY_TIMEOUT_MS: "120000"
     steps:
@@ -60,19 +84,27 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium webkit firefox
       # verify-icon-slots runs WebKit only when it's told where it is.
       - run: echo "WEBKIT_PATH=$(node -p 'require("playwright").webkit.executablePath()')" >> "$GITHUB_ENV"
+      # Headless Linux Firefox disables WebGL2 without a display server; run Firefox headed on Xvfb.
+      - name: Start Xvfb for Firefox WebGL2
+        run: |
+          Xvfb :99 -screen 0 1440x960x24 -ac +extension GLX +render -noreset > xvfb.log 2>&1 &
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
+          echo "FIREFOX_HEADED=1" >> "$GITHUB_ENV"
       - run: pnpm build
       # Every library's icon at its slot size, no server needed.
-      - run: pnpm verify:icon-fit
+      - if: matrix.output == 'verify-icon-slots'
+        run: pnpm verify:icon-fit
       - name: Serve the built site
         run: |
           node scripts/serve-prod.mjs --port 3010 > serve.log 2>&1 &
           curl -sf -o /dev/null --retry 30 --retry-connrefused --retry-delay 1 "$BASE_URL/lab"
-      - run: pnpm verify:icons
-      - if: failure()
+      - run: ${{ matrix.run }}
+      # Also when it ran out of time.
+      - if: failure() || cancelled()
         uses: actions/upload-artifact@v4
         with:
-          name: verify-output
+          name: ${{ matrix.output }}
           path: |
-            dist/verify-icon-slots
+            dist/${{ matrix.output }}
             serve.log
           if-no-files-found: ignore

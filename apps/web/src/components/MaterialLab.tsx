@@ -1,43 +1,28 @@
 "use client";
 
-import Link from "next/link";
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type CSSProperties,
-  type KeyboardEvent,
-  type PointerEvent,
-} from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { DialRoot, useDialKitController } from "dialkit";
 import "dialkit/styles.css";
 import {
-  GLASS_MOTION_PRESETS,
-  GLASS_VARIANTS,
   GlassButton,
-  GlassContainer,
-  GlassOrb,
+  GlassMenu,
+  GlassSegmentedControl,
   GlassSlider,
-  GlassStage,
   GlassSwitch,
   GlassTabBar,
-  cssColorFormat,
   formatCssColor,
   parseCssColor,
-  type CssColorFormat,
   type GlassEnginePreference,
+  type GlassMaterialProps,
   type GlassMotionPreset,
-  type GlassShapeProfile,
-  type GlassTabBarDiagnostics,
   type GlassTabItem,
   type GlassVariant,
-  type ResolvedGlassTier,
-} from "@pavlonekrasov/liquid-glass-web";
-import { CopyCodeDrawer, type ExportableLabConfig } from "./CopyCodeDrawer";
+} from "sklo";
+import { CopyCodeDrawer } from "./CopyCodeDrawer";
 import {
   ArrowLeftIcon,
+  CopyIcon,
   GripIcon,
   HeartIcon,
   HomeIcon,
@@ -60,6 +45,9 @@ import {
   TwistedRibbonBackdrop,
   type LabBackdropId,
 } from "./LabBackdrops";
+import { GLASS_DIALS, usePresetDials } from "@/lib/glassDials";
+import type { TunedGlass } from "@/lib/labExport";
+import { useMove } from "@/lib/useMove";
 
 const BACKDROP_OPTIONS: readonly { value: LabBackdropId; label: string }[] = [
   { value: "plasma", label: "Plasma" },
@@ -69,32 +57,14 @@ const BACKDROP_OPTIONS: readonly { value: LabBackdropId; label: string }[] = [
   { value: "split", label: "Split" },
 ];
 
-const TINT_FORMATS: readonly { value: CssColorFormat; label: string }[] = [
-  { value: "hex", label: "Hex" },
-  { value: "rgb", label: "RGB" },
-  { value: "hsl", label: "HSL" },
-  { value: "hwb", label: "HWB" },
-  { value: "lab", label: "Lab" },
-  { value: "lch", label: "LCH" },
-  { value: "oklab", label: "OKLab" },
-  { value: "oklch", label: "OKLCH" },
-  { value: "display-p3", label: "Display P3" },
+const LAB_SEGMENTS = [
+  { id: "glass", label: "Glass" },
+  { id: "optics", label: "Optics" },
+  { id: "motion", label: "Motion" },
 ];
-
-/** The formats DialKit's color picker writes itself. */
-const isPickerFormat = (f: CssColorFormat | null): f is "hex" | "oklch" | "display-p3" =>
-  f === "hex" || f === "oklch" || f === "display-p3";
-
-const TIER_LABEL: Record<ResolvedGlassTier, string> = {
-  "html-in-canvas": "HTML in canvas",
-  "svg-backdrop": "SVG backdrop",
-  "svg-content": "Content path",
-  frost: "Frost",
-};
 
 const WIDE_QUERY = "(min-width: 821px)";
 
-const LAB_TAB_ICON_STYLE = { "--lgw-icon-size": "20px" } as CSSProperties;
 
 function subscribeWide(onChange: () => void) {
   const mq = window.matchMedia(WIDE_QUERY);
@@ -102,45 +72,37 @@ function subscribeWide(onChange: () => void) {
   return () => mq.removeEventListener("change", onChange);
 }
 
-// `?bench=feed`: ten more glass buttons, so the scroll benchmark in
-// scripts/verify-cross-browser.mjs measures 12 glass surfaces over the feed.
-// `?bench=fusion`: five closely spaced glass buttons inside one GlassContainer
-// so verify-cross-browser.mjs exercises multi-shape (5-capsule) polySmin fusion.
+// `?bench=feed`: ten more glass buttons over a feed ten times as long (scripts/verify-cross-browser.mjs).
 const BENCH_BUTTONS = ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
-const FUSION_BENCH_BUTTONS = ["A", "B", "C", "D", "E"];
 const subscribeNever = () => () => {};
-const readBench = () => new URLSearchParams(window.location.search).get("bench") ?? "";
+const readBench = () => new URLSearchParams(window.location.search).get("bench") === "feed";
 
 export function MaterialLab() {
+  const router = useRouter();
   // DialKit opens by default only where there is room for both panels.
   const isWide = useSyncExternalStore(
     subscribeWide,
     () => window.matchMedia(WIDE_QUERY).matches,
     () => true,
   );
-  const benchMode = useSyncExternalStore(subscribeNever, readBench, () => "");
-  const benchFeed = benchMode === "feed";
-  const benchFusion = benchMode === "fusion";
+  const benchFeed = useSyncExternalStore(subscribeNever, readBench, () => false);
+  // Every other material prop, as `?props={"optics":{…}}` or a `lab:props` event (verify-cross-browser.mjs).
+  const [extraProps, setExtraProps] = useState<GlassMaterialProps>({});
+  const [engine, setEngine] = useState<GlassEnginePreference>("auto");
+  useEffect(() => {
+    const onProps = (e: Event) => setExtraProps((e as CustomEvent<GlassMaterialProps>).detail);
+    window.addEventListener("lab:props", onProps);
+    return () => window.removeEventListener("lab:props", onProps);
+  }, []);
   const [activeTab, setActiveTab] = useState("home");
+  const [segmentValue, setSegmentValue] = useState("glass");
   const [switchChecked, setSwitchChecked] = useState(true);
   const [sliderValue, setSliderValue] = useState(0.62);
   const [cleanView, setCleanView] = useState(false);
   // ?icons=gradient: every icon slot drawn from descriptors (scripts/verify-icon-slots.mjs)
   const [iconFixture, setIconFixture] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
-  const [resolvedTier, setResolvedTier] = useState<ResolvedGlassTier>("svg-backdrop");
-  const [diag, setDiag] = useState<GlassTabBarDiagnostics | null>(null);
-  const [dragPos, setDragPos] = useState({ x: 0, y: 0 });
-  const [layoutVersion, setLayoutVersion] = useState(0);
-
-  const dragRef = useRef({
-    active: false,
-    pointerId: -1,
-    startX: 0,
-    startY: 0,
-    originX: 0,
-    originY: 0,
-  });
+  const { style: moved, grip, reset } = useMove();
 
   // DialKit turns each key into its label, so keys are written in sentence case.
   const ctrl = useDialKitController(
@@ -154,92 +116,13 @@ export function MaterialLab() {
           default: "plasma",
         },
         "park loupe": false,
-        "fuse orb": false,
         "pause plasma": false,
       },
-      Material: {
-        variant: {
-          type: "select" as const,
-          options: [
-            { value: "regular", label: "Regular" },
-            { value: "clear", label: "Clear" },
-            { value: "tinted", label: "Tinted" },
-          ],
-          default: "regular",
-        },
-        profile: {
-          type: "select" as const,
-          options: [
-            { value: "circle", label: "Circle" },
-            { value: "c2squircle", label: "C² squircle" },
-            { value: "squircle", label: "Squircle" },
-          ],
-          default: "circle",
-        },
-        "adaptive contrast": true,
-        tint: { type: "color" as const, default: "#0e121c" },
-        "tint format": {
-          type: "select" as const,
-          options: TINT_FORMATS.map(({ value, label }) => ({ value, label })),
-          default: "hex",
-        },
-        frost: [1.4, 0, 12, 0.1] as [number, number, number, number],
-        "body opacity": [0.18, 0, 0.75, 0.01] as [number, number, number, number],
-      },
-      Optics: {
-        refraction: [1.0, 0, 1.3, 0.02] as [number, number, number, number],
-        "refractive index": [1.5168, 1.33, 1.75, 0.005] as [number, number, number, number],
-        bezel: [16, 8, 24, 1] as [number, number, number, number],
-        thickness: [22, 10, 34, 1] as [number, number, number, number],
-        dispersion: [0.62, 0, 1.0, 0.02] as [number, number, number, number],
-      },
-      "Light and shadow": {
-        _collapsed: true,
-        "light angle": [-125, -180, 180, 1] as [number, number, number, number],
-        specular: [0.82, 0, 1, 0.02] as [number, number, number, number],
-        "back bounce": [0.55, 0, 1, 0.02] as [number, number, number, number],
-        shadow: [0.13, 0, 0.25, 0.01] as [number, number, number, number],
-      },
-      Motion: {
-        feel: {
-          type: "select" as const,
-          options: [
-            { value: "snappy", label: "Snappy" },
-            { value: "smooth", label: "Smooth" },
-            { value: "bouncy", label: "Bouncy" },
-          ],
-          default: "snappy",
-        },
-        response: [0.36, 0.2, 0.7, 0.02] as [number, number, number, number],
-        bounce: [0.14, 0, 0.4, 0.02] as [number, number, number, number],
-        elasticity: [1.0, 0, 1.5, 0.05] as [number, number, number, number],
-        "merge radius": [22, 0, 36, 1] as [number, number, number, number],
-        "interactive glow": true,
-        "press compression": true,
-      },
-      Engine: {
-        engine: {
-          type: "select" as const,
-          options: [
-            // Auto names the engine it picked, so no separate readout is needed.
-            { value: "auto", label: `Auto (${TIER_LABEL[resolvedTier]})` },
-            { value: "html-in-canvas", label: "HTML in canvas" },
-            { value: "svg-backdrop", label: "SVG backdrop" },
-            { value: "svg-content", label: "Content path" },
-            { value: "gpu-scene", label: "GPU scene (WebGL2)" },
-            { value: "frost", label: "Frost" },
-          ],
-          default: "auto",
-        },
-        "proMotion 120Hz": false,
-      },
+      ...GLASS_DIALS,
     },
     {
       id: "liquid-glass-material-lab",
-      shortcuts: {
-        "Scene.park loupe": { key: "p" },
-        "Scene.fuse orb": { key: "m" },
-      },
+      shortcuts: { "Scene.park loupe": { key: "p" } },
       onAction: (action) => {
         if (action === "export code") setExportOpen(true);
       },
@@ -247,26 +130,22 @@ export function MaterialLab() {
   );
 
   const d = ctrl.values;
-  const variant = d.Material.variant as GlassVariant;
-  const profile = d.Material.profile as GlassShapeProfile;
+  const variant = d.Glass.variant as GlassVariant;
   const motionFeel = d.Motion.feel as GlassMotionPreset;
-  const enginePref = d.Engine.engine as GlassEnginePreference;
   const backdrop = d.Scene.backdrop as LabBackdropId;
   const parkedLoupe = d.Scene["park loupe"];
-  const fuseOrb = d.Scene["fuse orb"];
   const plasmaPaused = d.Scene["pause plasma"];
 
   // A new backdrop recenters the kit.
   const [prevBackdrop, setPrevBackdrop] = useState(backdrop);
   if (prevBackdrop !== backdrop) {
     setPrevBackdrop(backdrop);
-    setDragPos({ x: 0, y: 0 });
-    setLayoutVersion((v) => v + 1);
+    reset();
   }
 
   // URL overrides, read once on mount (shareable links and the verify scripts)
   const initializedQueryRef = useRef(false);
-  const pendingUrlTintRef = useRef<{ tint: string; format: CssColorFormat | null } | null>(null);
+  const pendingUrlTintRef = useRef<string | null>(null);
   useEffect(() => {
     if (initializedQueryRef.current) return;
     initializedQueryRef.current = true;
@@ -274,24 +153,14 @@ export function MaterialLab() {
     const qEngine = params.get("engine");
     const qBackdrop = params.get("backdrop");
     const qVariant = params.get("variant");
-    const qProfile = params.get("profile");
     const qPaused = params.get("paused");
     const qParked = params.get("parked");
-    const qFused = params.get("fused");
     const qTint = params.get("tint");
-    const qTintFormat = params.get("tintFormat");
     const qMotion = params.get("motion");
-    const qProMotion = params.get("proMotion");
+    const qProps = params.get("props");
 
-    if (
-      qEngine === "auto" ||
-      qEngine === "html-in-canvas" ||
-      qEngine === "svg-backdrop" ||
-      qEngine === "svg-content" ||
-      qEngine === "gpu-scene" ||
-      qEngine === "frost"
-    ) {
-      ctrl.setValue("Engine.engine", qEngine);
+    if (qEngine === "auto" || qEngine === "webgl2" || qEngine === "frost") {
+      setEngine(qEngine);
     }
     if (
       qBackdrop === "plasma" ||
@@ -305,113 +174,33 @@ export function MaterialLab() {
     const validVariant =
       qVariant === "regular" || qVariant === "clear" || qVariant === "tinted" ? qVariant : null;
     if (validVariant) {
-      ctrl.setValue("Material.variant", validVariant);
-    }
-    if (qProfile === "circle" || qProfile === "c2squircle" || qProfile === "squircle") {
-      ctrl.setValue("Material.profile", qProfile);
+      ctrl.setValue("Glass.variant", validVariant);
     }
     if (qPaused === "1" || qPaused === "true") ctrl.setValue("Scene.pause plasma", true);
     if (qParked === "1" || qParked === "true") ctrl.setValue("Scene.park loupe", true);
-    if (qFused === "1" || qFused === "true") ctrl.setValue("Scene.fuse orb", true);
     if (params.get("icons") === "gradient") setIconFixture(true);
-    const validTintFormat = TINT_FORMATS.some((f) => f.value === qTintFormat)
-      ? (qTintFormat as CssColorFormat)
-      : null;
-    const tint = qTint ? parseCssColor(qTint) : null;
-    if (qTint && tint) {
-      const written = cssColorFormat(qTint);
-      const nextTint = isPickerFormat(written) ? qTint : formatCssColor(tint, "hex");
-      const nextFormat = validTintFormat ?? written;
-      ctrl.setValue("Material.tint", nextTint);
-      if (nextFormat) ctrl.setValue("Material.tint format", nextFormat);
-      // Preserve an explicit URL tint when the variant-reset effect applies the URL variant's other defaults.
-      if (validVariant && validVariant !== "regular") {
-        pendingUrlTintRef.current = { tint: nextTint, format: nextFormat };
+    if (qProps) {
+      try {
+        setExtraProps(JSON.parse(qProps) as GlassMaterialProps);
+      } catch {
+        console.warn("?props= is not valid JSON");
       }
-    } else if (validTintFormat) {
-      ctrl.setValue("Material.tint format", validTintFormat);
+    }
+    const tint = qTint ? parseCssColor(qTint) : null;
+    if (tint) {
+      const hex = formatCssColor(tint, "hex");
+      ctrl.setValue("Glass.tint", hex);
+      // The variant-reset effect below applies the URL variant's own tint; the URL's wins.
+      if (validVariant && validVariant !== "regular") pendingUrlTintRef.current = hex;
     }
     if (qMotion === "snappy" || qMotion === "smooth" || qMotion === "bouncy") {
       ctrl.setValue("Motion.feel", qMotion);
     }
-    if (qProMotion === "1" || qProMotion === "true") {
-      ctrl.setValue("Engine.proMotion 120Hz", true);
-    }
   }, [ctrl]);
 
-  // The picker writes hex, OKLCH or Display P3; the format select covers every
-  // CSS syntax. Choosing one of the picker's formats in either place updates the other.
-  const tint = d.Material.tint;
-  const tintFormat = d.Material["tint format"] as CssColorFormat;
-  const pickerFormat = cssColorFormat(tint);
-  const prevPickerFormatRef = useRef(pickerFormat);
-  useEffect(() => {
-    if (prevPickerFormatRef.current === pickerFormat) return;
-    prevPickerFormatRef.current = pickerFormat;
-    if (pickerFormat && pickerFormat !== tintFormat) ctrl.setValue("Material.tint format", pickerFormat);
-  }, [pickerFormat, tintFormat, ctrl]);
-  const prevTintFormatRef = useRef(tintFormat);
-  useEffect(() => {
-    if (prevTintFormatRef.current === tintFormat) return;
-    prevTintFormatRef.current = tintFormat;
-    const parsed = parseCssColor(tint);
-    if (parsed && isPickerFormat(tintFormat) && pickerFormat !== tintFormat) {
-      prevPickerFormatRef.current = tintFormat;
-      ctrl.setValue("Material.tint", formatCssColor(parsed, tintFormat));
-    }
-  }, [tintFormat, tint, pickerFormat, ctrl]);
-  const tintCss = useMemo(() => {
-    if (pickerFormat === tintFormat) return tint;
-    const parsed = parseCssColor(tint);
-    return parsed ? formatCssColor(parsed, tintFormat) : tint;
-  }, [tint, tintFormat, pickerFormat]);
-  const pickerFormatRef = useRef(pickerFormat);
-  pickerFormatRef.current = pickerFormat;
+  usePresetDials(ctrl.setValue, variant, motionFeel, pendingUrlTintRef);
 
-  // Changing the variant resets the settings tied to it
-  const prevVariantRef = useRef<GlassVariant>(variant);
-  useEffect(() => {
-    if (prevVariantRef.current === variant) return;
-    prevVariantRef.current = variant;
-    const seed = GLASS_VARIANTS[variant];
-    const keep = pickerFormatRef.current;
-    const urlTint = pendingUrlTintRef.current;
-    pendingUrlTintRef.current = null;
-    ctrl.setValues({
-      Material: {
-        tint: urlTint ? urlTint.tint : formatCssColor(seed.tintColor, isPickerFormat(keep) ? keep : "hex"),
-        ...(urlTint?.format ? { "tint format": urlTint.format } : {}),
-        frost: seed.blur,
-        "body opacity": seed.tintAlpha,
-      },
-      Optics: {
-        dispersion: seed.loupeDispersion,
-      },
-      "Light and shadow": {
-        "light angle": seed.lightAngleDeg,
-        specular: seed.highlightColor.a,
-        "back bounce": seed.backBounce,
-        shadow: seed.shadowAlpha,
-      },
-    });
-  }, [variant, ctrl]);
-
-  // Changing the motion feel seeds the spring and elasticity sliders for that preset
-  const prevMotionFeelRef = useRef<GlassMotionPreset>(motionFeel);
-  useEffect(() => {
-    if (prevMotionFeelRef.current === motionFeel) return;
-    prevMotionFeelRef.current = motionFeel;
-    const seed = GLASS_MOTION_PRESETS[motionFeel];
-    ctrl.setValues({
-      Motion: {
-        response: seed.response,
-        bounce: seed.bounce,
-        elasticity: seed.elasticity,
-      },
-    });
-  }, [motionFeel, ctrl]);
-
-  // H hides every control (ignored while Export modal is open). P and M are DialKit shortcuts on the Scene toggles.
+  // H hides every control (ignored while Export modal is open). P is a DialKit shortcut.
   const exportOpenRef = useRef(exportOpen);
   useEffect(() => {
     exportOpenRef.current = exportOpen;
@@ -440,167 +229,51 @@ export function MaterialLab() {
       iconFixture
         ? FIXTURE_TABS
         : [
-            { id: "home", label: "Home", icon: (a) => <HomeIcon size={20} filled={a} /> },
-            { id: "search", label: "Search", icon: () => <SearchIcon size={20} /> },
-            { id: "saved", label: "Saved", icon: (a) => <HeartIcon size={20} filled={a} /> },
-            { id: "library", label: "Library", icon: (a) => <LayersIcon size={20} filled={a} /> },
+            { id: "home", label: "Home", icon: (a) => <HomeIcon filled={a} /> },
+            { id: "search", label: "Search", icon: () => <SearchIcon /> },
+            { id: "saved", label: "Saved", icon: (a) => <HeartIcon filled={a} /> },
+            { id: "library", label: "Library", icon: (a) => <LayersIcon filled={a} /> },
           ],
     [iconFixture],
   );
 
-  const ior = d.Optics["refractive index"];
-  const bezel = d.Optics.bezel;
-  const thickness = d.Optics.thickness;
-  const bodyOpacity = d.Material["body opacity"];
-  const lightAngle = d["Light and shadow"]["light angle"];
-  const specular = d["Light and shadow"].specular;
-  const backBounce = d["Light and shadow"]["back bounce"];
-  const shadowStrength = d["Light and shadow"].shadow;
-  const pressCompression = d.Motion["press compression"];
+  const { frost, refraction, dispersion, bezel, tint } = d.Glass;
+  const bodyOpacity = d.Glass["tint amount"];
+  const elasticity = d.Motion.elasticity;
 
-  const opticsOverride = useMemo(
+  const material = useMemo<GlassMaterialProps>(
     () => ({
-      ior,
-      bezel,
-      thickness,
-      tintColor: tintCss,
-      bodyOpacity,
-      lightAngle,
-      specular,
-      backBounce,
-      shadowStrength,
-      pressCompression,
-      edgeRingLight: variant !== "tinted" && backdrop !== "feed" && backdrop !== "grid",
-    }),
-    [
-      ior,
-      bezel,
-      thickness,
-      tintCss,
-      bodyOpacity,
-      lightAngle,
-      specular,
-      backBounce,
-      shadowStrength,
-      pressCompression,
+      engine,
       variant,
-      backdrop,
-    ],
-  );
-
-  const motionResponse = d.Motion.response;
-  const motionBounce = d.Motion.bounce;
-  const motionElasticity = d.Motion.elasticity;
-
-  const motionConfig = useMemo(
-    () => ({
-      preset: motionFeel,
-      response: motionResponse,
-      bounce: motionBounce,
-      elasticity: motionElasticity,
+      refraction,
+      dispersion,
+      frost,
+      ...extraProps,
+      motion: { preset: motionFeel, elasticity, ...extraProps.motion },
+      optics: { bezel, tintColor: tint, bodyOpacity, ...extraProps.optics },
     }),
-    [motionFeel, motionResponse, motionBounce, motionElasticity],
+    [engine, variant, refraction, dispersion, frost, extraProps, motionFeel, elasticity, bezel, tint, bodyOpacity],
   );
 
-  const exportConfig: ExportableLabConfig = {
+  const exportConfig: TunedGlass = {
     variant,
-    profile,
-    adaptiveContrast: d.Material["adaptive contrast"],
-    tintColor: tintCss,
-    frost: d.Material.frost,
+    tintColor: tint,
     bodyOpacity,
-    refraction: d.Optics.refraction,
-    ior,
+    frost,
+    refraction,
+    dispersion,
     bezel,
-    thickness,
-    loupeDispersion: d.Optics.dispersion,
-    lightAngle,
-    specular,
-    backBounce,
-    shadowStrength,
-    mergeRadius: d.Motion["merge radius"],
-    fuseOrb,
-    interactiveGlow: d.Motion["interactive glow"],
-    pressCompression,
     motionPreset: motionFeel,
-    motionResponse,
-    motionBounce,
-    motionElasticity,
-    engine: enginePref,
+    elasticity,
   };
 
   const centeredKit = backdrop === "plasma" || backdrop === "ribbon";
 
-  const onDragStart = (e: PointerEvent<HTMLButtonElement>) => {
-    if (e.button !== 0) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    dragRef.current = {
-      active: true,
-      pointerId: e.pointerId,
-      startX: e.clientX,
-      startY: e.clientY,
-      originX: dragPos.x,
-      originY: dragPos.y,
-    };
-  };
-
-  const onDragMove = (e: PointerEvent<HTMLButtonElement>) => {
-    const dr = dragRef.current;
-    if (!dr.active || dr.pointerId !== e.pointerId) return;
-    setDragPos({
-      x: dr.originX + (e.clientX - dr.startX),
-      y: dr.originY + (e.clientY - dr.startY),
-    });
-    setLayoutVersion((v) => v + 1);
-  };
-
-  const onDragEnd = (e: PointerEvent<HTMLButtonElement>) => {
-    const dr = dragRef.current;
-    if (!dr.active || dr.pointerId !== e.pointerId) return;
-    dr.active = false;
-  };
-
-  const onDragKey = (e: KeyboardEvent<HTMLButtonElement>) => {
-    const step = e.shiftKey ? 40 : 10;
-    const delta: Record<string, [number, number]> = {
-      ArrowLeft: [-step, 0],
-      ArrowRight: [step, 0],
-      ArrowUp: [0, -step],
-      ArrowDown: [0, step],
-    };
-    const move = delta[e.key];
-    if (!move) return;
-    e.preventDefault();
-    setDragPos((p) => ({ x: p.x + move[0], y: p.y + move[1] }));
-    setLayoutVersion((v) => v + 1);
-  };
-
   const activeTabLabel = tabs.find((t) => t.id === activeTab)?.label ?? "Home";
 
   return (
-    <div
-      data-lab-engine={resolvedTier}
-      data-lab-backdrop={backdrop}
-      data-lab-contrast={diag?.legibility ? diag.legibility.worstContrast.toFixed(2) : ""}
-    >
-      <GlassStage
-        engine={enginePref}
-        proMotion120Hz={d.Engine["proMotion 120Hz"]}
-        variant={variant}
-        shapeProfile={profile}
-        refraction={d.Optics.refraction}
-        dispersion={d.Optics.dispersion}
-        frost={d.Material.frost}
-        interactive={d.Motion["interactive glow"]}
-        adaptiveContrast={d.Material["adaptive contrast"]}
-        motion={motionConfig}
-        optics={opticsOverride}
-        continuousScene={backdrop === "plasma" && !plasmaPaused}
-        sceneKey={`${backdrop}-${plasmaPaused ? "p" : "r"}`}
-        layoutVersion={layoutVersion}
-        sceneClassName={`lab-scene-bg--${backdrop}`}
-        onTierChange={setResolvedTier}
-      >
+    <>
+      <div className={`lab-scene lab-scene--${backdrop}`}>
         {backdrop === "plasma" && <LiquidPlasmaBackdrop paused={plasmaPaused} />}
         {backdrop === "ribbon" && <TwistedRibbonBackdrop />}
         {backdrop === "feed" && (
@@ -608,129 +281,119 @@ export function MaterialLab() {
         )}
         {backdrop === "grid" && <OpticsGridBackdrop />}
         {backdrop === "split" && <SplitPolarityBackdrop />}
+      </div>
 
-        <GlassStage.Chrome>
-          <div
-            className={`lab-chrome-dock${centeredKit ? " lab-chrome-dock--centered" : ""}`}
-            style={
-              centeredKit
-                ? {
-                    transform: `translate3d(calc(-50% + ${dragPos.x}px), ${dragPos.y}px, 0)`,
-                  }
-                : undefined
-            }
-          >
-            {centeredKit && !cleanView && (
-              <button
-                type="button"
-                className="lab-drag-handle"
-                aria-label="Move the glass. Drag, or use the arrow keys."
-                title="Drag to move the glass"
-                onPointerDown={onDragStart}
-                onPointerMove={onDragMove}
-                onPointerUp={onDragEnd}
-                onPointerCancel={onDragEnd}
-                onKeyDown={onDragKey}
-              >
-                <GripIcon size={14} />
-              </button>
-            )}
-
-            {benchFeed && (
-              <div className="lab-bench-row" data-lab-bench="feed">
-                {BENCH_BUTTONS.map((label) => (
-                  <GlassButton key={label} size="sm">
-                    {label}
-                  </GlassButton>
-                ))}
-              </div>
-            )}
-
-            {benchFusion && (
-              <GlassContainer
-                id="fusion-bench"
-                mergeRadius={d.Motion["merge radius"]}
-                style={{ gap: "4px" }}
-              >
-                {FUSION_BENCH_BUTTONS.map((label) => (
-                  <GlassButton key={label} size="sm">
-                    {label}
-                  </GlassButton>
-                ))}
-              </GlassContainer>
-            )}
-
-            <GlassContainer id="nav" mergeRadius={d.Motion["merge radius"]}>
-              <GlassTabBar
-                items={tabs}
-                value={activeTab}
-                onChange={(next) => {
-                  if (parkedLoupe) ctrl.setValue("Scene.park loupe", false);
-                  setActiveTab(next);
-                }}
-                parkedLoupe={parkedLoupe}
-                onDiagnostics={setDiag}
-                // The lab draws its tab icons at 20px; the compact tab bar's icon slot is 17px.
-                style={iconFixture ? undefined : LAB_TAB_ICON_STYLE}
-              />
-              <GlassOrb
-                merged={fuseOrb}
-                onClick={() => ctrl.setValue("Scene.fuse orb", !fuseOrb)}
-                aria-label={fuseOrb ? "Detach search orb" : "Fuse search orb with tab bar"}
-                title="Fuse with the tab bar (M)"
-                icon={iconFixture ? FIXTURE_SEARCH : undefined}
-              >
-                {iconFixture ? undefined : <SearchIcon size={20} />}
-              </GlassOrb>
-            </GlassContainer>
-
-            <div className="lab-chrome-controls">
-              <GlassSwitch
-                checked={switchChecked}
-                onCheckedChange={setSwitchChecked}
-                aria-label="Demo switch"
-                onIcon={iconFixture ? FIXTURE_CHECK : undefined}
-                offIcon={iconFixture ? FIXTURE_CROSS : undefined}
-              />
-              <GlassSlider
-                value={sliderValue}
-                onValueChange={setSliderValue}
-                aria-label="Demo slider"
-                minIcon={iconFixture ? FIXTURE_QUIET : undefined}
-                maxIcon={iconFixture ? FIXTURE_LOUD : undefined}
-                onMaxIconClick={iconFixture ? () => {} : undefined}
-              />
-            </div>
-          </div>
-        </GlassStage.Chrome>
-      </GlassStage>
-
-      <nav className="lab-bar" aria-label="Lab">
-        {cleanView ? (
+      <div
+        className={`lab-dock${centeredKit ? " lab-dock--centered" : ""}`}
+        style={centeredKit ? moved : undefined}
+      >
+        {centeredKit && !cleanView && (
           <button
             type="button"
-            className="lab-bar__btn"
-            onClick={() => setCleanView(false)}
-            aria-keyshortcuts="H"
+            className="lab-dock__grip"
+            aria-label="Move the glass. Drag, or use the arrow keys."
+            title="Drag to move, double-click to center"
+            {...grip}
           >
-            Show controls <span className="lab-bar__key">H</span>
+            <GripIcon size={14} />
           </button>
-        ) : (
-          <>
-            <Link href="/" className="lab-bar__btn">
-              <ArrowLeftIcon size={14} />
-              Liquid Glass
-            </Link>
-            <button
-              type="button"
-              className="lab-bar__btn"
-              onClick={() => setCleanView(true)}
-              aria-keyshortcuts="H"
-            >
-              Hide controls <span className="lab-bar__key">H</span>
-            </button>
-          </>
         )}
+
+        {benchFeed && (
+          <div className="lab-dock__row lab-dock__row--bench">
+            {BENCH_BUTTONS.map((label) => (
+              <GlassButton key={label} {...material} size="sm">
+                {label}
+              </GlassButton>
+            ))}
+          </div>
+        )}
+
+        <div className="lab-dock__row lab-dock__row--bar">
+          <GlassTabBar
+            {...material}
+            size={iconFixture ? "compact" : "icons"}
+            items={tabs}
+            value={activeTab}
+            onChange={(next) => {
+              if (parkedLoupe) ctrl.setValue("Scene.park loupe", false);
+              setActiveTab(next);
+            }}
+            parkedLoupe={parkedLoupe}
+          />
+          <GlassButton
+            {...material}
+            iconOnly
+            leadingIcon={iconFixture ? FIXTURE_SEARCH : <CopyIcon />}
+            onClick={() => setExportOpen(true)}
+            aria-label="Export code"
+          />
+        </div>
+
+        <div className="lab-dock__row">
+          <GlassSwitch
+            {...material}
+            checked={switchChecked}
+            onCheckedChange={setSwitchChecked}
+            aria-label="Demo switch"
+            onIcon={iconFixture ? FIXTURE_CHECK : undefined}
+            offIcon={iconFixture ? FIXTURE_CROSS : undefined}
+          />
+          <GlassSlider
+            {...material}
+            value={sliderValue}
+            onValueChange={setSliderValue}
+            aria-label="Demo slider"
+            minIcon={iconFixture ? FIXTURE_QUIET : undefined}
+            maxIcon={iconFixture ? FIXTURE_LOUD : undefined}
+            onMaxIconClick={iconFixture ? () => {} : undefined}
+          />
+          <GlassSegmentedControl
+            {...material}
+            items={LAB_SEGMENTS}
+            value={segmentValue}
+            onChange={setSegmentValue}
+            aria-label="Lab mode"
+          />
+          <GlassMenu {...material}>
+            <GlassMenu.Trigger>Menu</GlassMenu.Trigger>
+            <GlassMenu.Content>
+              <GlassMenu.Label>Material presets</GlassMenu.Label>
+              <GlassMenu.Item onSelect={() => ctrl.setValue("Glass.variant", "regular")}>
+                Regular Glass
+              </GlassMenu.Item>
+              <GlassMenu.Item onSelect={() => ctrl.setValue("Glass.variant", "clear")}>
+                Clear Glass
+              </GlassMenu.Item>
+              <GlassMenu.Item onSelect={() => ctrl.setValue("Glass.variant", "tinted")}>
+                Tinted Glass
+              </GlassMenu.Item>
+              <GlassMenu.Separator />
+              <GlassMenu.Item onSelect={() => setExportOpen(true)}>Export Code</GlassMenu.Item>
+            </GlassMenu.Content>
+          </GlassMenu>
+        </div>
+      </div>
+
+      <nav className="lab-bar" aria-label="Lab">
+        {!cleanView && (
+          <GlassButton
+            size="sm"
+            href="/"
+            leadingIcon={<ArrowLeftIcon />}
+            onPointerEnter={() => router.prefetch("/")}
+            onClick={(event) => {
+              if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+              event.preventDefault();
+              router.push("/");
+            }}
+          >
+            Liquid Glass
+          </GlassButton>
+        )}
+        <GlassButton size="sm" onClick={() => setCleanView(!cleanView)} aria-keyshortcuts="H">
+          {cleanView ? "Show" : "Hide"} controls <span className="lab-bar__key">H</span>
+        </GlassButton>
       </nav>
 
       {!cleanView && (
@@ -751,6 +414,7 @@ export function MaterialLab() {
           key={isWide ? "wide" : "narrow"}
           position="top-right"
           defaultOpen={isWide}
+          versions="menu"
           theme="dark"
           productionEnabled
         />
@@ -761,6 +425,6 @@ export function MaterialLab() {
         config={exportConfig}
         onClose={() => setExportOpen(false)}
       />
-    </div>
+    </>
   );
 }

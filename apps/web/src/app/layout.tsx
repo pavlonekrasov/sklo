@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { GeistMono } from "geist/font/mono";
 import { GeistSerifRegular } from "geist/font/serif/regular";
-import { CHROMIUM_REFRACT_INIT_SCRIPT } from "@pavlonekrasov/liquid-glass-web/core";
-import "@pavlonekrasov/liquid-glass-web/styles.css";
+import "sklo/styles.css";
 import { GITHUB_URL, NPM_URL, PACKAGE_VERSION, SITE_URL } from "@/lib/github";
 import { THEME_INIT_SCRIPT } from "@/lib/themeScript";
 import "./fonts/fallbacks.css";
@@ -47,12 +46,13 @@ const fontVariables = [GeistSerifRegular, geist, geistExt, GeistMono]
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: "liquid-glass-web — Liquid Glass material engine for the web",
-    template: "%s — liquid-glass-web",
+    default: "sklo — Liquid Glass material engine for the web",
+    template: "%s — sklo",
   },
   description:
-    "Apple's Liquid Glass material engine for the web. React primitives, controls, and an interactive Material Lab that refract and light what sits behind them in every major browser.",
+    "Zero-dependency Apple Liquid Glass engine for the web. 18 React controls with a framework-agnostic WebGL2 engine underneath, working across every major browser, plus a Material Lab.",
   keywords: [
+    "sklo",
     "liquid glass",
     "liquid-glass-web",
     "Apple Liquid Glass",
@@ -73,26 +73,26 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     url: SITE_URL,
-    siteName: "liquid-glass-web",
-    title: "liquid-glass-web — Liquid Glass material engine for the web",
+    siteName: "sklo",
+    title: "sklo — Liquid Glass material engine for the web",
     description:
-      "React primitives, controls, and a live Material Lab that refract and light whatever is behind them, like real glass, in every major browser.",
+      "React controls that refract and light whatever is behind them, like real glass, in every major browser, and a live Material Lab.",
   },
   twitter: {
     card: "summary_large_image",
-    title: "liquid-glass-web — Liquid Glass material engine for the web",
+    title: "sklo — Liquid Glass material engine for the web",
     description:
-      "Apple's Liquid Glass material engine for the web. Real refraction, liquid shape fusion, adaptive contrast, and a live Material Lab.",
+      "Apple's Liquid Glass material engine for the web. Real refraction, native spring motion, adaptive contrast, and a live Material Lab.",
   },
 };
 
 const SOFTWARE_JSON_LD = {
   "@context": "https://schema.org",
   "@type": "SoftwareSourceCode",
-  name: "liquid-glass-web",
+  name: "sklo",
   version: PACKAGE_VERSION,
   description:
-    "Apple's Liquid Glass material engine for the web: React primitives and controls that refract and light whatever is behind them across Chrome, Safari, iOS, and Firefox.",
+    "Zero-dependency Apple Liquid Glass engine for the web: 18 React controls and a framework-agnostic WebGL2 engine that refract and light whatever is behind them across Chrome, Safari, iOS, and Firefox.",
   url: SITE_URL,
   codeRepository: GITHUB_URL,
   sameAs: [GITHUB_URL, NPM_URL],
@@ -114,11 +114,6 @@ export default function RootLayout({
     <html lang="en" className={fontVariables} suppressHydrationWarning>
       <head>
         <link rel="alternate" type="text/markdown" href="/llms.txt" title="LLM Documentation" />
-        <script
-          dangerouslySetInnerHTML={{
-            __html: CHROMIUM_REFRACT_INIT_SCRIPT,
-          }}
-        />
         <script
           dangerouslySetInnerHTML={{
             __html: THEME_INIT_SCRIPT,

@@ -1,2053 +1,813 @@
-// End-to-end cross-browser verification for GPU glass bending across Chromium
-// (sRGB + Display-P3), Firefox, and WebKit (Safari / iOS).
+// The browser gate for sklo, in Chrome (sRGB and Display-P3), WebKit and Firefox.
 //
-// Tests against a running apps/web server (BASE_URL):
-//   1. Chrome Display-P3 vs sRGB parity (Rule W7) — 0.00 px rim pull loss & skew!
-//   2. WebKit & Firefox Retina rim flatness (Rule W12) — no 1x SVG <mask> stair-stepping!
-//   3. WebKit & Firefox loupe displacement map profiles vs Chromium reference (Rules W10 & W11)!
-//   4. Lab Grid (pure CSS checkerboard + rulings) — bends in WebKit & Firefox + 0 idle redraws/sec!
-//   5. Fused GlassContainer meniscus — bends across the liquid bridge in WebKit & Firefox!
-//   6. Lifted tab-bar loupe — GPU backdrop bending + aligned ghost labels (0 px vertical drop)!
-//   7. Lab Ribbon (inline <svg>) — bends in WebKit & Firefox!
-//   8. Lab Plasma (live <canvas>) + moving-glass frame timing (< 65 ms vs 105 ms CPU SVG baseline)!
-//   9. Tier 2 GPU scene (Phase 2): G1 12 glass surfaces over a scrolling feed walk the DOM 0 times
-//      per scroll frame, and on a cold browser the first frame that paints glass waits on no
-//      GPU-scene shader compile or scene walk, and no later frame spends 50 ms on that setup before
-//      the GPU scene takes over (within 1.5 s); G2 untouched controls copy nothing while one animates, and idle is 0;
-//      G3 the atlas stays within 32 MiB over a 200+ item scroll and text has no fringe; G5 stacking,
-//      sticky and nested scrollers match what the engine itself renders behind the glass.
-//  10. Phone taps on the tab bar (Chrome phone emulation at 60 fps; same motion code as iOS): a tap
-//      whose finger drifts 6 px glides instead of teleporting, and Reduce Motion still moves the
-//      pill on a critically damped spring, with no loupe, lift or stretch. A drag that starts away
-//      from the pill glides to the finger, then tracks it exactly.
-//  11. Legibility sampling (Phase 3): while the feed scrolls, the tab bar samples what is behind it
-//      at most every 120 ms and once more after the scroll stops (Chrome
-//      Tier 0, WebKit, Firefox). Chrome Tier 0 reads a live <canvas> under the bar through its
-//      scene texture with 0 synchronous readbacks, and picks the same text colour and contrast as
-//      Tier 1 on the daylight feed (top and stripes).
+//  Engine:    one shared WebGL2 context, every glass surface drawn by it, 0 fps once settled.
+//  Redraw:    coming back to the tab and losing the WebGL context both bring back the same pixels.
+//  Controls:  switch, segmented control, menu and export drawer work; the keyboard focus ring shows and
+//             keeps the control's corners; dragging selects no page text; nothing overflows a phone.
+//  Blur:      no CSS blur stands in for the glass, and every component is the same glass.
+//  Contrast:  separate buttons each read the backdrop behind them, not their neighbour's.
+//  Options:   every optics key, bezel curve and spring option changes the glass, and undoing it restores it;
+//             the first one never freezes the page; menu text stays readable; the switch track is 28 px.
+//  Page:      a picture put behind the glass shows through it, and one with `data-sklo-ignore` doesn't.
+//  Pages:     every component page, opened directly, is styled and runs on real glass; old URLs redirect;
+//             the scroll edge clears at the end of what scrolls under it.
+//  Settings:  with Increase Contrast and Reduce Transparency every label and icon of every component can be read,
+//             in light and dark, after a theme switch and on what opens.
+//  One glass: a menu's panel and its button, over the same thing, have the same colour, and the panel's
+//             rim shows as much of what is behind it.
+//  Feed:      scrolling reads the page 0 times and keeps the atlas within 32 MiB.
+//  Colour:    Display-P3 draws what sRGB draws (needs chrome-srgb and chrome-p3 in one run).
 //
 // Usage:
-//   BASE_URL=http://127.0.0.1:3012 WEBKIT_PATH=... node scripts/verify-cross-browser.mjs
+//   BASE_URL=http://127.0.0.1:3010 pnpm verify:cross-browser            # all four
+//   BASE_URL=http://127.0.0.1:3010 pnpm verify:cross-browser webkit     # or name the ones to run
+//   pnpm verify:visuals = chrome-srgb chrome-p3, pnpm verify:firefox = firefox
 
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { chromium, firefox, webkit } from "playwright";
-import { waitForMirrorMode } from "./lib/wait-for-mirror-mode.mjs";
+import { baseUrl, collectErrors, createReport, diffPng, engines, glassReady } from "./lib/browsers.mjs";
+import { checkPlainPanes } from "./lib/plainPanes.mjs";
 
-const base = (process.env.BASE_URL ?? "http://127.0.0.1:3012").replace(/\/$/, "");
-const out = path.resolve(process.env.VERIFY_OUTPUT ?? "dist/verify-cross-browser");
-mkdirSync(out, { recursive: true });
-
-const defaultWebkitCandidates = [
-  process.env.WEBKIT_PATH,
-  "C:/Users/Asus/AppData/Local/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Local/ms-playwright/webkit-2370/Playwright.exe",
-].filter(Boolean);
-
-const webkitPath = defaultWebkitCandidates.find((p) => existsSync(p));
-const results = [];
-let failures = 0;
-
-function check(engine, name, ok, detail = "") {
-  results.push({ engine, name, ok, detail });
-  if (!ok) failures++;
-  console.log(`${ok ? "PASS" : "FAIL"} [${engine}] ${name}${detail ? ` — ${detail}` : ""}`);
-}
-
-const waitFrames = (page, n) =>
-  page.evaluate(
-    (count) =>
-      new Promise((resolve) => {
-        let left = count;
-        const f = () => (--left <= 0 ? resolve() : requestAnimationFrame(f));
-        requestAnimationFrame(f);
-      }),
-    n,
-  );
-
-async function hideLabControls(page) {
-  await page.evaluate(() => {
-    Array.from(document.querySelectorAll(".lab-bar button"))
-      .find((b) => b.textContent?.includes("Hide controls"))
-      ?.click();
-  });
-}
-
-async function diffRimVsCore(page, aBuf, bBuf) {
-  return page.evaluate(
-    async ({ a, b }) => {
-      const load = async (s) => {
-        const im = new Image();
-        im.src = `data:image/png;base64,${s}`;
-        await im.decode();
-        const c = document.createElement("canvas");
-        c.width = im.width;
-        c.height = im.height;
-        const g = c.getContext("2d");
-        g.drawImage(im, 0, 0);
-        return { w: c.width, h: c.height, d: g.getImageData(0, 0, c.width, c.height).data };
-      };
-      const [pa, pb] = await Promise.all([load(a), load(b)]);
-      const band = Math.min(pa.w, pa.h) * 0.16;
-      let rim = 0;
-      let rimN = 0;
-      let core = 0;
-      let coreN = 0;
-      let maxDelta = 0;
-      let total = 0;
-      for (let y = 0; y < pa.h; y++) {
-        for (let x = 0; x < pa.w; x++) {
-          const i = (y * pa.w + x) * 4;
-          const dr = Math.abs(pa.d[i] - pb.d[i]);
-          const dg = Math.abs(pa.d[i + 1] - pb.d[i + 1]);
-          const db = Math.abs(pa.d[i + 2] - pb.d[i + 2]);
-          const diff = (dr + dg + db) / 3;
-          const m = Math.max(dr, dg, db);
-          if (m > maxDelta) maxDelta = m;
-          total += diff;
-          const edge = Math.min(x, y, pa.w - 1 - x, pa.h - 1 - y);
-          if (edge > 2 && edge < band) {
-            rim += diff;
-            rimN++;
-          } else if (x > pa.w / 3 && x < (2 * pa.w) / 3 && y > pa.h / 3 && y < (2 * pa.h) / 3) {
-            core += diff;
-            coreN++;
-          }
-        }
-      }
-      return {
-        rim: +(rim / Math.max(1, rimN)).toFixed(2),
-        core: +(core / Math.max(1, coreN)).toFixed(2),
-        mean: +(total / Math.max(1, pa.w * pa.h)).toFixed(2),
-        max: maxDelta,
-      };
-    },
-    { a: aBuf.toString("base64"), b: bBuf.toString("base64") },
-  );
-}
-
-/**
- * Measures stair-stepping along a glass element's corner arc at device resolution (Rule W12).
- * Paints `--lgw-body-mask` as solid black over white and counts neighbouring device rows whose
- * sub-pixel edge stayed flat (< 0.08 px). A smooth Retina PNG arc moves every row (flat <= 0.08);
- * a 1x SVG <mask> upscaled by WebKit repeats every row (flat ~0.50).
- */
-async function rimFlatness(page, sel) {
-  const box = await page.evaluate((selector) => {
-    const g = document.querySelector(selector);
-    const v = g?.style.getPropertyValue("--lgw-body-mask");
-    if (!v) return null;
-    const inset = Number.parseFloat(g.style.getPropertyValue("--lgw-body-inset")) || 0;
-    const r = g.getBoundingClientRect();
-    const w = r.width - 2 * inset;
-    const h = r.height - 2 * inset;
-    const back = document.createElement("div");
-    back.id = "__rim_back";
-    back.style.cssText = `position:fixed;left:0;top:0;width:${w + 40}px;height:${h + 40}px;background:#fff;z-index:2147483646`;
-    const d = document.createElement("div");
-    d.id = "__rim";
-    d.style.cssText = `position:fixed;left:20px;top:20px;width:${w}px;height:${h}px;background:#000;z-index:2147483647`;
-    for (const k of ["mask", "-webkit-mask"]) {
-      d.style.setProperty(`${k}-image`, v);
-      d.style.setProperty(`${k}-size`, "100% 100%");
-      d.style.setProperty(`${k}-repeat`, "no-repeat");
-    }
-    document.body.append(back, d);
-    return { w, h };
-  }, sel);
-  if (!box) return null;
-  await waitFrames(page, 4);
-  const shot = await page.screenshot({
-    clip: { x: 0, y: 0, width: box.w + 40, height: box.h + 40 },
-  });
-  await page.evaluate(() =>
-    document.querySelectorAll("#__rim, #__rim_back").forEach((n) => n.remove()),
-  );
-  return page.evaluate(
-    async ({ b64, h }) => {
-      const im = new Image();
-      im.src = `data:image/png;base64,${b64}`;
-      await im.decode();
-      const c = document.createElement("canvas");
-      c.width = im.width;
-      c.height = im.height;
-      const g = c.getContext("2d");
-      g.drawImage(im, 0, 0);
-      const dpr = im.height / (h + 40);
-      const data = g.getImageData(0, 0, c.width, c.height).data;
-      const dark = (x, y) => 255 - data[(y * c.width + x) * 4];
-      const top = Math.round(20 * dpr);
-      const left = Math.round(20 * dpr);
-      const span = Math.round(0.6 * h * dpr);
-      const edges = [];
-      for (let y = top + Math.round(0.15 * h * dpr); y < top + Math.round(0.4 * h * dpr); y++) {
-        let max = 0;
-        for (let x = left; x < left + span; x++) max = Math.max(max, dark(x, y));
-        const thr = max / 2;
-        for (let x = left; x < left + span; x++) {
-          if (dark(x, y) >= thr) {
-            const a = dark(x - 1, y);
-            const b = dark(x, y);
-            edges.push(x - 1 + (thr - a) / Math.max(1e-6, b - a));
-            break;
-          }
-        }
-      }
-      let flat = 0;
-      for (let i = 1; i < edges.length; i++) {
-        if (Math.abs(edges[i] - edges[i - 1]) < 0.08) flat++;
-      }
-      return { rows: edges.length, flat: +(flat / Math.max(1, edges.length - 1)).toFixed(2) };
-    },
-    { b64: shot.toString("base64"), h: box.h },
-  );
-}
-
-/**
- * Samples the displacement map's R/G profile along the middle row of a content-path loupe
- * (Rules W10 & W11). Comparing WebKit/Firefox against Chromium's userSpaceOnUse reference
- * immediately catches bounding-box stretch or 1px border-inset drift.
- */
-async function lensMapProfile(page, pressSel, clipSel) {
-  const isTabLoupe = clipSel === ".lgw-loupe__content-clip";
-  let pressed = false;
-  if (!isTabLoupe) {
-    const target = page.locator(pressSel).first();
-    const box = await target.boundingBox().catch(() => null);
-    if (!box || !(await page.locator(clipSel).count())) return null;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.down();
-    pressed = true;
-    await page.waitForTimeout(550);
-  }
-  const rect = await page.evaluate((sel) => {
-    const el = document.querySelector(sel);
-    if (!el) return null;
-    const css = getComputedStyle(el).filter;
-    const id = /#([^")]+)/.exec(css)?.[1];
-    const filter = id && document.getElementById(id);
-    if (!filter) return null;
-    const probe = filter.cloneNode(true);
-    probe.id = `${id}-map-probe`;
-    const merge = document.createElementNS("http://www.w3.org/2000/svg", "feMerge");
-    const node = document.createElementNS("http://www.w3.org/2000/svg", "feMergeNode");
-    node.setAttribute("in", "map");
-    merge.append(node);
-    probe.append(merge);
-    filter.after(probe);
-    el.dataset.lgwProbeFilter = el.style.filter;
-    el.style.filter = css.replace(id, probe.id);
-    const r = el.getBoundingClientRect();
-    return { x: r.x, y: r.y, width: r.width, height: r.height };
-  }, clipSel);
-  if (!rect) {
-    if (pressed) await page.mouse.up();
-    return null;
-  }
-  await page.waitForTimeout(250);
-  // Clip on integer CSS coordinates and project sub-pixel rect offset inside the bitmap so
-  // engines that floor fractional screenshot clips (WebKit/Firefox) align identically with Chrome.
-  const clipX = Math.floor(rect.x);
-  const clipY = Math.floor(rect.y);
-  const clipW = Math.ceil(rect.x + rect.width) - clipX;
-  const clipH = Math.ceil(rect.y + rect.height) - clipY;
-  const shot = await page.screenshot({ clip: { x: clipX, y: clipY, width: clipW, height: clipH } });
-  await page.evaluate((sel) => {
-    const el = document.querySelector(sel);
-    if (el) el.style.filter = el.dataset.lgwProbeFilter ?? "";
-    document.querySelectorAll("filter[id$='-map-probe']").forEach((f) => f.remove());
-  }, clipSel);
-  if (pressed) {
-    await page.mouse.up();
-    await waitFrames(page, 20);
-  }
-  return page.evaluate(
-    async ({ b64, ox, oy, rw, rh, cw, ch }) => {
-      const im = new Image();
-      im.src = `data:image/png;base64,${b64}`;
-      await im.decode();
-      const c = document.createElement("canvas");
-      c.width = im.width;
-      c.height = im.height;
-      const g = c.getContext("2d");
-      g.drawImage(im, 0, 0);
-      const sx = im.width / cw;
-      const sy = im.height / ch;
-      const y = Math.min(im.height - 1, Math.floor((oy + rh / 2) * sy));
-      const profile = [];
-      for (let f = 0.06; f < 0.95; f += 0.04) {
-        const x = Math.min(im.width - 1, Math.floor((ox + f * rw) * sx));
-        const [r, gr] = g.getImageData(x, y, 1, 1).data;
-        profile.push([r, gr]);
-      }
-      return profile;
-    },
-    {
-      b64: shot.toString("base64"),
-      ox: rect.x - clipX,
-      oy: rect.y - clipY,
-      rw: rect.width,
-      rh: rect.height,
-      cw: clipW,
-      ch: clipH,
-    },
-  );
-}
-
-// ---------------------------------------------------------------------------------------------
-// Tier 2 GPU scene gates (G1, G2, G3, G5)
-// ---------------------------------------------------------------------------------------------
-
+const VIEWPORT = { width: 1280, height: 820 };
 const ATLAS_CAP_BYTES = 32 * 1024 * 1024;
+const DOCK = ".lab-dock";
 
-/** Scroll the document `px` per frame for `frames` frames; telemetry and frame times. */
-function scrollAndMeasure(page, px, frames) {
-  return page.evaluate(
-    ({ px, frames }) =>
-      new Promise((resolve) => {
-        const tel = window.__lgwTelemetry;
-        tel.setEnabled(true);
-        tel.reset();
-        const times = [];
-        let peakAtlas = 0;
-        let last = performance.now();
-        let i = 0;
-        let during = null;
-        const step = (now) => {
-          times.push(now - last);
-          last = now;
-          peakAtlas = Math.max(peakAtlas, window.__lgwGpuScene?.stats().atlasBytes ?? 0);
-          if (i < frames) window.scrollTo({ top: window.scrollY + px, behavior: "instant" });
-          // One frame after the last scroll: what the scroll itself cost.
-          if (++i <= frames) requestAnimationFrame(step);
-          else {
-            during = tel.snapshot();
-            setTimeout(() => {
-              const snap = tel.snapshot();
-              tel.setEnabled(false);
-              const n = (k, s = during) => s[k]?.count ?? 0;
-              const ms = (k) => during[k]?.ms ?? 0;
-              const per = (v) => +(v / Math.max(1, n("tier2.frame"))).toFixed(2);
-              times.sort((a, b) => a - b);
-              resolve({
-                scrolled: window.scrollY,
-                p50: +times[Math.floor(times.length * 0.5)].toFixed(1),
-                p95: +times[Math.floor(times.length * 0.95)].toFixed(1),
-                walks: n("tier2.capture"),
-                settleWalks: n("tier2.capture", snap) - n("tier2.capture"),
-                painterWalks: n("tier2.paint", snap),
-                sceneDraws: n("tier2.sceneDraw"),
-                uploads: n("tier2.atlasUpload", snap),
-                frames: n("tier2.frame"),
-                sceneMsPerFrame: per(ms("tier2.capture") + ms("tier2.sceneDraw")),
-                glassMsPerFrame: per(ms("tier2.glass")),
-                copyMsPerFrame: per(ms("tier2.copy")),
-                peakAtlas,
-                stats: window.__lgwGpuScene?.stats() ?? null,
-              });
-            }, 400);
-          }
-        };
-        requestAnimationFrame(step);
-      }),
-    { px, frames },
-  );
+/** One value off its default for every option; `foreground` needs the automatic one out of the way. */
+const OPTIONS = {
+  ...Object.fromEntries(
+    Object.entries({
+      bezel: 26,
+      thickness: 38,
+      ior: 1.8,
+      minJacobian: 0.55,
+      barDispersion: 1,
+      loupeBezel: 28,
+      loupeThickness: 38,
+      loupeStrength: 0.3,
+      saturate: 2,
+      brightness: 1.35,
+      contrast: 1.4,
+      bodyOpacity: 0.5,
+      rimAlphaMin: 0.5,
+      lightAngle: -35,
+      lightLift: 1.5,
+      lightExponent: 6,
+      specular: 0,
+      backBounce: 0,
+      shadeAlpha: 0.5,
+      edgeRingAlpha: 0.4,
+      edgeRingLight: true,
+      shadowStrength: 0.25,
+      activePill: "solid",
+    }).map(([key, value]) => [key, { optics: { [key]: value } }]),
+  ),
+  tintColor: { optics: { tintColor: "#ff2d55", bodyOpacity: 0.5 } },
+  foreground: { adaptiveContrast: false, optics: { foreground: "dark" } },
+  c2squircle: { shapeProfile: "c2squircle" },
+  squircle: { shapeProfile: "squircle" },
+};
+
+const picked = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(engines);
+const unknown = picked.filter((name) => !(name in engines));
+if (unknown.length) {
+  console.error(`Unknown engine: ${unknown.join(", ")}. Pick from ${Object.keys(engines).join(", ")}.`);
+  process.exit(2);
 }
 
-async function verifyGpuScene(engineName, page) {
-  // G1: 12 glass surfaces over a scrolling feed.
-  await page.goto(`${base}/lab?backdrop=feed&bench=feed&paused=1`, { waitUntil: "networkidle" });
-  await hideLabControls(page);
-  await waitFrames(page, 24);
-  await page.waitForTimeout(600);
-  const surfaces = await page.evaluate(() => ({
-    mirrored: document.querySelectorAll(".lgw-chrome [data-lgw-mirror='scene']").length,
-    gpu: window.__lgwGpuScene?.stats().mirrors ?? 0,
-  }));
-  check(
-    engineName,
-    "G1: 12 glass surfaces mirror the feed through the GPU scene",
-    surfaces.mirrored >= 12 && surfaces.gpu >= 12,
-    JSON.stringify(surfaces),
-  );
-  const short = await scrollAndMeasure(page, 5, 60);
-  check(
-    engineName,
-    "G1: 0 DOM walks while 12 surfaces follow a 300 px feed scroll (1 when it settles)",
-    short.walks === 0 && short.settleWalks <= 1 && short.painterWalks === 0 && short.sceneDraws > 0,
-    JSON.stringify({ ...short, stats: undefined }),
-  );
-  // Phase 2 replaced the per-mirror scene repaint with a GPU scene draw.
-  check(
-    engineName,
-    "G1: scene work (walks + GPU scene draw) under 2 ms per scroll frame",
-    short.sceneMsPerFrame < 2,
-    `scene=${short.sceneMsPerFrame} glass=${short.glassMsPerFrame} copy=${short.copyMsPerFrame} ms/frame, p50=${short.p50} p95=${short.p95}`,
-  );
-  // Firefox re-reads the whole GL canvas on every slot copy (~3.9 ms each, ~46-65 ms per frame
-  // for 12 surfaces); WebKit copies on the GPU (~0.01 ms). Either way the copy must stay small.
-  check(
-    engineName,
-    "G1: copying 12 surfaces out of the GL canvas stays under 10 ms per scroll frame",
-    short.copyMsPerFrame < 10,
-    `copy=${short.copyMsPerFrame} glass=${short.glassMsPerFrame} ms/frame`,
-  );
+const { out, check, finish } = createReport("verify-cross-browser");
+let srgbDock = null;
 
-  // G2: idle is idle, and one control moving touches no other (works for both local and worker hosts).
-  await page.waitForTimeout(400);
-  const g2 = await page.evaluate(
-    () =>
-      new Promise((resolve) => {
-        const tel = window.__lgwTelemetry;
-        const rh = window.__lgwRenderHost;
-        tel?.setEnabled(true);
-        rh?.resetDraws();
-        const copies = new Map();
-        const orig = CanvasRenderingContext2D.prototype.drawImage;
-        CanvasRenderingContext2D.prototype.drawImage = function (...args) {
-          if (this.canvas.classList.contains("lgw-backdrop-mirror__canvas")) {
-            copies.set(this.canvas, (copies.get(this.canvas) ?? 0) + 1);
-          }
-          return orig.apply(this, args);
-        };
-        window.__g2 = { copies, orig };
-        setTimeout(() => {
-          const domDraws = [...copies.values()].reduce((a, b) => a + b, 0);
-          const hostDraws = rh ? Object.values(rh.draws()).reduce((a, b) => a + b, 0) : 0;
-          resolve(Math.max(domDraws, hostDraws));
-        }, 500);
-      }),
-  );
-  // Press a tab and drag across the bar: the lifted loupe moves, nothing else should redraw.
-  const bar = await page.locator(".lgw-tabbar").first().boundingBox();
-  if (bar) {
-    const y = bar.y + bar.height / 2;
-    await page.mouse.move(bar.x + bar.width * 0.15, y);
-    await page.evaluate(() => {
-      window.__g2.copies.clear();
-      window.__lgwRenderHost?.resetDraws();
-    });
-    await page.mouse.down();
-    for (let i = 1; i <= 20; i++) {
-      await page.mouse.move(bar.x + bar.width * (0.15 + i * 0.03), y);
-      await waitFrames(page, 1);
-    }
-    await page.mouse.up();
-    await waitFrames(page, 4);
+const stats = (page) => page.evaluate(() => window.__skloEngine?.stats() ?? null);
+
+async function open(page, url, settleMs = 900) {
+  await page.goto(`${baseUrl}${url}`, { waitUntil: "load" });
+  await glassReady(page);
+  await page.waitForTimeout(settleMs);
+}
+
+/** Waits until the shaders are ready, the page is read and the engine stopped drawing; returns its last stats. */
+async function waitIdle(page, timeoutMs = 8000) {
+  const end = Date.now() + timeoutMs;
+  const settled = (s) => s?.fps === 0 && !s.compiling && !s.page?.reading;
+  let last = await stats(page);
+  while (!settled(last) && Date.now() < end) {
+    await page.waitForTimeout(150);
+    last = await stats(page);
   }
-  const drag = await page.evaluate(() => {
-    const { copies, orig } = window.__g2;
-    CanvasRenderingContext2D.prototype.drawImage = orig;
-    const rh = window.__lgwRenderHost;
-    window.__lgwTelemetry?.setEnabled(false);
-    let moving = 0;
-    let untouched = 0;
-    if (rh?.kind() === "worker") {
-      for (const [id, n] of Object.entries(rh.draws())) {
-        const canvas = rh.surfaceCanvas(id);
-        if (canvas?.closest(".lab-bench-row, .lgw-orb")) untouched += n;
-        else moving += n;
-      }
-    } else {
-      for (const [canvas, n] of copies) {
-        if (canvas.closest(".lab-bench-row, .lgw-orb")) untouched += n;
-        else moving += n;
-      }
-    }
-    return { moving, untouched, host: rh?.kind() ?? "local" };
-  });
-  check(engineName, "G2: 12 idle glass surfaces redraw 0 times in 500 ms", g2 === 0, `copies=${g2}`);
-  check(
-    engineName,
-    "G2: dragging across the tab bar copies 0 times into the 11 other glass surfaces",
-    Boolean(bar) && drag.untouched === 0 && drag.moving > 0,
-    JSON.stringify(drag),
+  return last;
+}
+
+/** Controls in sight that are still on the CSS fallback. A search field's Cancel is out of sight until it is used. */
+const surfacesOnFrost = (page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll(".sklo-glass-surface, .sklo-switch, .sklo-slider")]
+      .filter((el) => el.offsetWidth > 0 && getComputedStyle(el).visibility !== "hidden" && !el.dataset.glassMode?.startsWith("gl"))
+      .map((el) => el.className),
   );
 
-  // G3: scroll the whole 60-card feed; the atlas frees what scrolled away and stays under its cap.
-  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-  await waitFrames(page, 10);
-  const total = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
-  const long = await scrollAndMeasure(page, 40, Math.ceil(total / 40) + 2);
-  const viewportH = await page.evaluate(() => window.innerHeight);
-  const cards = await page.evaluate(() => document.querySelectorAll(".lab-card").length);
-  check(
-    engineName,
-    "G3: atlas frees what scrolled away and stays within 32 MiB over a 60-card feed (no fallback)",
-    cards >= 60 &&
-      long.uploads >= 100 &&
-      long.stats.atlasBitmaps < long.uploads &&
-      long.peakAtlas <= ATLAS_CAP_BYTES &&
-      long.painterWalks === 0,
-    JSON.stringify({ cards, ...long, stats: undefined, atlas: long.stats }),
+async function checkEngine(name, page) {
+  await open(page, "/lab?backdrop=plasma&paused=1");
+  const drawn = await page.evaluate(
+    () =>
+      [...document.querySelectorAll("canvas.sklo-gl-canvas")].filter((c) => {
+        const g = c.width > 0 && c.height > 0 ? c.getContext("2d") : null;
+        return g?.getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v > 5);
+      }).length,
   );
+  const engine = await stats(page);
+  const turned = await page.evaluate(() => window.__glassAt);
+  const spread = Math.round(Math.max(...turned) - Math.min(...turned));
   check(
-    engineName,
-    "G3: a long scroll walks the DOM at most once per half viewport",
-    long.walks <= Math.ceil(long.scrolled / (viewportH * 0.5)) + 1,
-    `walks=${long.walks} settle=${long.settleWalks} scrolled=${long.scrolled}`,
+    name,
+    "Controls turn from frost to glass together (within 250 ms)",
+    turned.length >= 5 && spread <= 250,
+    JSON.stringify({ controls: turned.length, spread }),
   );
+  check(name, "One WebGL2 context draws the lab's controls", engine?.contexts === 1 && drawn >= 4, JSON.stringify({ drawn, ...engine }));
+  const frost = await surfacesOnFrost(page);
+  check(name, "Every control on /lab is real glass", frost.length === 0, frost.join(" | "));
+}
 
-  // G5: z-order, opacity, a sticky header inside a scrolled nested scroller, and text, directly
-  // behind the tab bar; the GPU backdrop must match what the engine itself paints there.
-  await page.goto(`${base}/lab?backdrop=grid&paused=1`, { waitUntil: "networkidle" });
-  await hideLabControls(page);
-  await waitFrames(page, 20);
-  await page.waitForTimeout(300);
-  await page.evaluate(() => {
-    const bar = document.querySelector(".lgw-tabbar").getBoundingClientRect();
-    const scene = document.querySelector(".lgw-scene");
-    const s = scene.getBoundingClientRect();
-    const fx = document.createElement("div");
-    fx.id = "g5";
-    fx.style.cssText = `position:absolute;left:${bar.left - 18 - s.left}px;top:${bar.top - 18 - s.top}px;width:${bar.width + 36}px;height:${bar.height + 36}px;background:#fff;overflow:hidden`;
-    fx.innerHTML = `
-      <div style="position:absolute;left:6px;top:8px;width:90px;height:60px;background:#e63946;z-index:3;border-radius:14px 30px 6px 0;box-shadow:0 6px 14px rgba(0,0,0,.35)"></div>
-      <div style="position:absolute;left:50px;top:30px;width:90px;height:60px;background:#1d3557;z-index:1"></div>
-      <div style="position:absolute;left:100px;top:16px;width:90px;height:60px;background:#2a9d8f;z-index:2;opacity:.5"></div>
-      <div style="position:absolute;left:196px;top:8px;width:40px;height:40px;background:#ffb703;z-index:-1"></div>
-      <p id="g5-text" style="position:absolute;left:196px;top:52px;margin:0;font:700 22px/26px system-ui;color:#111">Ag</p>
-      <div id="g5-scroll" style="position:absolute;left:244px;top:4px;width:138px;height:88px;overflow:auto;background:#f1faee">
-        <div style="position:sticky;top:0;background:#457b9d;color:#fff;font:600 14px/22px system-ui;padding:0 8px">Sticky</div>
-        ${Array.from({ length: 12 }, (_, i) => `<p style="margin:0;padding:0 8px;font:14px/18px system-ui;color:${i % 2 ? "#1d3557" : "#e63946"}">Row ${i + 1}</p>`).join("")}
-      </div>`;
-    scene.append(fx);
-    document.getElementById("g5-scroll").scrollTop = 60;
+/** Clicks the theme toggle. The frames painted with the new page behind text still in the old colour, and the ms it took on this machine. */
+const themeSwitch = (page) =>
+  page.evaluate(async () => {
+    const glass = document.querySelector(".sklo-button[data-fg]");
+    const before = glass.dataset.fg;
+    const start = performance.now();
+    let ms = 2000;
+    new MutationObserver(() => (ms = Math.min(ms, Math.round(performance.now() - start)))).observe(glass, { attributeFilter: ["data-fg"] });
+    document.querySelector('button[aria-label^="Switch to"]').click();
+    await null; // the engine hears of the new theme in a microtask, so this loop's callbacks run after its own
+    let late = -1;
+    do {
+      late++;
+      await new Promise(requestAnimationFrame);
+    } while (glass.dataset.fg === before && performance.now() - start < 2000);
+    return { late, ms };
   });
-  await waitFrames(page, 30);
+
+/** How much the free right ends of a hovered menu row and of another row change (mean Δ). */
+async function menuHover(page) {
+  const [other, , hovered] = await page.locator("[role=menuitem]").all();
+  const end = async (row) => {
+    const box = await row.boundingBox();
+    return { x: box.x + box.width * 0.68, y: box.y + 8, width: box.width * 0.2, height: box.height - 16 };
+  };
+  const clips = [await end(hovered), await end(other)];
+  const shoot = () => Promise.all(clips.map((clip) => page.screenshot({ clip })));
+  const before = await shoot();
+  await hovered.hover();
   await page.waitForTimeout(500);
-  const read = await page.evaluate(async () => {
-    const barEl = document.querySelector(".lgw-tabbar");
-    const r = window.__lgwGpuScene?.readBackdropAsync
-      ? await window.__lgwGpuScene.readBackdropAsync(barEl)
-      : window.__lgwGpuScene?.readBackdrop(barEl);
-    if (!r) return null;
-    const box = (q) => ({ x: q.left, y: q.top, width: q.width, height: q.height });
-    const range = document.createRange();
-    const textRects = (node) => {
-      range.selectNodeContents(node);
-      return [...range.getClientRects()].map(box);
+  await waitIdle(page);
+  const after = await shoot();
+  const change = async (i) => (await diffPng(page, before[i], after[i])).meanDelta;
+  const { ratio } = await menuContrast(page, hovered.locator(".sklo-menu__item-label"));
+  return { hovered: await change(0), other: await change(1), ratio };
+}
+
+/** The open menu's text color against the middle color of its panel, or of one part of it. */
+async function menuContrast(page, part = page.locator("[role=menu]")) {
+  const panel = await part.screenshot();
+  return page.evaluate(async (png) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${png}`;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(image, 0, 0);
+    const { data } = ctx.getImageData(0, 0, image.width, image.height);
+    const median = [0, 1, 2].map((c) => data.filter((_, i) => i % 4 === c).sort()[data.length >> 3]);
+    ctx.globalCompositeOperation = "copy";
+    ctx.fillStyle = getComputedStyle(document.querySelector("[role=menuitem]")).color;
+    ctx.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+    const text = [r, g, b].map((v, c) => (v * a + median[c] * (255 - a)) / 255);
+    const luminance = (rgb) => {
+      const [lr, lg, lb] = rgb.map((v) => (v <= 10 ? v / 3294.6 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
     };
-    const fixture = document.getElementById("g5");
-    const walker = document.createTreeWalker(fixture, NodeFilter.SHOW_TEXT);
-    const text = [];
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.textContent.trim()) text.push(...textRects(n));
-    const sticky = fixture.querySelector("#g5-scroll > div").firstChild;
-    return {
-      ...r,
-      boxes: {
-        text,
-        ag: textRects(document.getElementById("g5-text").firstChild)[0],
-        sticky: textRects(sticky)[0],
-      },
-    };
-  });
-  if (!read) {
-    check(engineName, "G5: GPU scene backdrop behind the tab bar can be read back", false);
-    return;
-  }
-  // What the engine paints there itself: the viewport with the glass hidden, resampled to the
-  // backdrop's device pixels at the same sub-pixel crop.
-  await page.addStyleTag({ content: ".lgw-chrome { visibility: hidden !important; }" });
-  await waitFrames(page, 4);
-  const shot = await page.screenshot();
-  const real = await page.evaluate(
-    async ({ b64, crop, gpu }) => {
-      const im = new Image();
-      im.src = `data:image/png;base64,${b64}`;
-      await im.decode();
-      const g = new Image();
-      g.src = gpu;
-      await g.decode();
-      const dpr = im.width / window.innerWidth;
-      const c = document.createElement("canvas");
-      c.width = g.width;
-      c.height = g.height;
-      c.getContext("2d").drawImage(im, crop.x * dpr, crop.y * dpr, crop.width * dpr, crop.height * dpr, 0, 0, g.width, g.height);
-      return c.toDataURL("image/png");
-    },
-    { b64: shot.toString("base64"), crop: read.crop, gpu: read.url },
+    const [hi, lo] = [luminance(text), luminance(median)].sort((x, y) => y - x);
+    return { ratio: +((hi + 0.05) / (lo + 0.05)).toFixed(1), text: text.map(Math.round), glass: median };
+  }, panel.toString("base64"));
+}
+
+async function checkControls(name, page) {
+  const toggle = page.locator(".sklo-switch").first();
+  const before = await toggle.getAttribute("aria-checked");
+  await toggle.click();
+  const segment = page.getByRole("radio", { name: "Optics" });
+  await segment.click();
+  await page.waitForTimeout(200);
+  check(
+    name,
+    "Switch toggles and the segmented control selects",
+    (await toggle.getAttribute("aria-checked")) !== before && (await segment.getAttribute("aria-checked")) === "true",
   );
-  writeFileSync(path.join(out, `${engineName}-g5-gpu.png`), Buffer.from(read.url.split(",")[1], "base64"));
-  writeFileSync(path.join(out, `${engineName}-g5-real.png`), Buffer.from(real.split(",")[1], "base64"));
-  // Text placement comes from scenePainter's shared `paintTextNodes` (the Canvas 2D path draws
-  // it the same way), so layers are compared without text, and text is checked for fringe.
-  const g5 = await page.evaluate(
-    async ({ gpu, real, crop, boxes }) => {
-      const load = async (src) => {
-        const im = new Image();
-        im.src = src;
-        await im.decode();
-        const c = document.createElement("canvas");
-        c.width = im.width;
-        c.height = im.height;
-        const g = c.getContext("2d");
-        g.drawImage(im, 0, 0);
-        return g.getImageData(0, 0, im.width, im.height);
-      };
-      const [a, b] = await Promise.all([load(gpu), load(real)]);
-      const w = Math.min(a.width, b.width);
-      const h = Math.min(a.height, b.height);
-      const s = a.width / crop.width;
-      const toPx = (r, grow = 0) => [
-        Math.floor((r.x - crop.x - grow) * s),
-        Math.floor((r.y - crop.y - grow) * s),
-        Math.ceil((r.x + r.width - crop.x + grow) * s),
-        Math.ceil((r.y + r.height - crop.y + grow) * s),
-      ];
-      const masks = boxes.text.map((r) => toPx(r, 3));
-      const inText = (x, y) => masks.some(([x0, y0, x1, y1]) => x >= x0 && x < x1 && y >= y0 && y < y1);
-      const delta = (i) =>
-        Math.max(Math.abs(a.data[i] - b.data[i]), Math.abs(a.data[i + 1] - b.data[i + 1]), Math.abs(a.data[i + 2] - b.data[i + 2]));
-      let sum = 0;
-      let over = 0;
-      let count = 0;
-      let textSum = 0;
-      let textCount = 0;
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          const i = (y * a.width + x) * 4;
-          const d = delta(i);
-          if (inText(x, y)) {
-            textSum += d;
-            textCount++;
-            continue;
-          }
-          sum += d;
-          count++;
-          if (d > 24) over++;
-        }
-      }
-      // A correct blend of text over its background lies on the line between the two colors;
-      // a premultiplication fringe leaves it (darker or brighter than both). 99th percentile.
-      const fringe = (img, box, fg, bg) => {
-        const [x0, y0, x1, y1] = toPx(box);
-        const d = [fg[0] - bg[0], fg[1] - bg[1], fg[2] - bg[2]];
-        const len2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-        const off = [];
-        for (let y = Math.max(0, y0); y < Math.min(h, y1); y++) {
-          for (let x = Math.max(0, x0); x < Math.min(w, x1); x++) {
-            const i = (y * img.width + x) * 4;
-            const p = [img.data[i] - bg[0], img.data[i + 1] - bg[1], img.data[i + 2] - bg[2]];
-            const t = Math.max(0, Math.min(1, (p[0] * d[0] + p[1] * d[1] + p[2] * d[2]) / len2));
-            off.push(Math.hypot(p[0] - t * d[0], p[1] - t * d[1], p[2] - t * d[2]));
-          }
-        }
-        off.sort((m, n) => m - n);
-        return off.length ? +off[Math.floor(off.length * 0.99)].toFixed(2) : -1;
-      };
-      const dark = [17, 17, 17];
-      const white = [255, 255, 255];
-      const steel = [0x45, 0x7b, 0x9d];
+  await toggle.evaluate((el) => el.click());
+  await page.waitForTimeout(100);
+  check(name, "Switch answers a click with no pointer (a label, a screen reader)", (await toggle.getAttribute("aria-checked")) === before);
+
+  await page.getByRole("button", { name: "Menu" }).click();
+  // The morph is over: software WebKit takes over a second for it.
+  await page.waitForSelector('[role=menu][data-glass-mode="gl"]');
+  await waitIdle(page);
+  const menu = await page.locator("[role=menu]").boundingBox();
+  await page.screenshot({ path: path.join(out, `${name}-lab-menu.png`) });
+  check(
+    name,
+    "Menu opens inside the viewport",
+    menu && menu.x >= 0 && menu.y >= 0 && menu.width > 0 && menu.y + menu.height <= VIEWPORT.height,
+    JSON.stringify(menu),
+  );
+  const contrast = await menuContrast(page);
+  check(name, "Menu text reads on the glass (contrast ≥ 4.5)", contrast.ratio >= 4.5, JSON.stringify(contrast));
+  const lift = await menuHover(page);
+  check(name, "Hovering a menu row marks that row, not only the panel", lift.hovered > lift.other + 6, JSON.stringify(lift));
+  check(name, "The hovered row's text still reads (contrast ≥ 4.5)", lift.ratio >= 4.5, `${lift.ratio}`);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(800);
+  const idle = await waitIdle(page);
+  check(name, "0 fps once the menu has closed", idle?.fps === 0, JSON.stringify(idle));
+
+  await page.locator(".dialkit-panel button", { hasText: "Export code" }).click();
+  await page.waitForTimeout(200);
+  const lab = await page.evaluate(() => ({
+    exports: (document.querySelector('[role="dialog"]')?.textContent ?? "").includes("GlassMaterialProps"),
+    credits: ["DialKit", "Josh Puckett"].every((text) => document.body.innerText.includes(text)),
+  }));
+  await page.getByRole("button", { name: "Close" }).click();
+  check(name, "Export drawer shows the code and the lab credits DialKit", lab.exports && lab.credits, JSON.stringify(lab));
+
+  const rings = {};
+  await page.keyboard.press("Tab"); // focus moved from here on counts as keyboard focus
+  for (const selector of [".sklo-tab.is-active", ".sklo-segment.is-active", ".sklo-button--icon-only"]) {
+    const control = page.locator(selector).first();
+    await control.focus();
+    rings[selector] = await control.evaluate((el) => {
+      const style = getComputedStyle(el);
+      const ctx = document.createElement("canvas").getContext("2d");
+      ctx.fillStyle = style.outlineColor;
+      ctx.fillRect(0, 0, 1, 1);
       return {
-        layers: { mean: +(sum / Math.max(1, count)).toFixed(2), over24: +((over / Math.max(1, count)) * 100).toFixed(2) },
-        textMeanDelta: +(textSum / Math.max(1, textCount)).toFixed(2),
-        fringe: { ag: fringe(a, boxes.ag, dark, white), sticky: fringe(a, boxes.sticky, white, steel) },
-        fringeReal: { ag: fringe(b, boxes.ag, dark, white), sticky: fringe(b, boxes.sticky, white, steel) },
+        alpha: ctx.getImageData(0, 0, 1, 1).data[3],
+        width: style.outlineStyle === "none" ? 0 : parseFloat(style.outlineWidth),
+        radius: parseFloat(style.borderTopLeftRadius),
       };
-    },
-    { gpu: read.url, real, crop: read.crop, boxes: read.boxes },
-  );
-  check(
-    engineName,
-    "G5: stacking, opacity, radii, shadow, sticky and nested-scroller layers match the engine's own paint",
-    g5.layers.mean <= 3 && g5.layers.over24 <= 2,
-    JSON.stringify(g5.layers),
-  );
-  check(
-    engineName,
-    "G3: text in the GPU backdrop has no premultiplication fringe (99th pct off-blend <= 3)",
-    g5.fringe.ag >= 0 && g5.fringe.ag <= 3 && g5.fringe.sticky >= 0 && g5.fringe.sticky <= 3,
-    JSON.stringify({ gpu: g5.fringe, real: g5.fringeReal, textMeanDelta: g5.textMeanDelta }),
-  );
-}
-
-const LOUPES = [
-  ["tab bar", null, ".lgw-loupe__content-clip"],
-  ["switch", ".lgw-switch__thumb", ".lgw-switch__content-clip"],
-  ["slider", ".lgw-slider__thumb", ".lgw-slider__content-clip"],
-];
-const chromeLensRef = new Map();
-
-async function verifyChrome() {
-  const captureChromeProfile = async (profile) => {
-    const browser = await chromium.launch({
-      channel: process.env.CHANNEL || "chrome",
-      headless: true,
-      args: [`--force-color-profile=${profile}`],
     });
-    const ctx = await browser.newContext({
-      viewport: { width: 1280, height: 820 },
-      deviceScaleFactor: 2,
-    });
-    const page = await ctx.newPage();
-    await page.goto(`${base}/lab?engine=svg-backdrop&backdrop=grid&paused=1`, {
-      waitUntil: "networkidle",
-    });
-    await hideLabControls(page);
-    await waitFrames(page, 18);
-    await page.waitForTimeout(250);
-
-    const mirrors = await page.locator(".lgw-backdrop-mirror").count();
-    const dockShot = await page
-      .locator(".lgw-container")
-      .first()
-      .screenshot({ path: path.join(out, `chrome-${profile}-grid.png`) });
-
-    // Achromatic monochrome grid sheet behind .lgw-tabbar so sRGB vs Display-P3-D65 isolates
-    // displacement map gamut shift (Rule W7) with zero background color-profile noise.
-    await page.evaluate(() => {
-      const sheet = document.createElement("div");
-      sheet.id = "__w7-mono-sheet";
-      Object.assign(sheet.style, {
-        position: "fixed",
-        inset: "0",
-        zIndex: "40",
-        pointerEvents: "none",
-        backgroundColor: "#ffffff",
-        backgroundSize: "16px 16px",
-        backgroundImage:
-          "linear-gradient(to right, #111111 2px, transparent 2px), linear-gradient(to bottom, #111111 2px, transparent 2px)",
-      });
-      document.body.append(sheet);
-    });
-    await waitFrames(page, 8);
-    const monoShot = await page.locator(".lgw-tabbar").first().screenshot();
-    await page.evaluate(() => document.getElementById("__w7-mono-sheet")?.remove());
-
-    if (profile === "srgb") {
-      // Also capture Chromium's userSpaceOnUse loupe displacement map reference (for W10/W11 checks).
-      await page.goto(`${base}/lab?engine=svg-content&backdrop=grid&paused=1&parked=1`, {
-        waitUntil: "networkidle",
-      });
-      await hideLabControls(page);
-      await waitFrames(page, 20);
-      await page.waitForTimeout(300);
-      for (const [label, press, clip] of LOUPES) {
-        const prof = await lensMapProfile(page, press, clip);
-        if (prof) chromeLensRef.set(label, prof);
-        check("chrome-srgb", `${label} loupe map reference captured`, Array.isArray(prof));
-      }
-
-      // Phase 3: 5-shape GlassContainer fusion on Chrome Tier 1 (Marching Squares inline mask + 5-slot filter).
-      await page.goto(`${base}/lab?engine=svg-backdrop&backdrop=grid&paused=1&bench=fusion`, {
-        waitUntil: "networkidle",
-      });
-      await hideLabControls(page);
-      await waitFrames(page, 20);
-      await page.waitForTimeout(300);
-      const fusion5 = await page.evaluate(() => {
-        const c = document.querySelector('[data-lgw-container="fusion-bench"]');
-        const pathEl = c?.querySelector("mask path");
-        const d = pathEl?.getAttribute("d") ?? "";
-        return {
-          fused: c?.getAttribute("data-lgw-union"),
-          count: Number(c?.getAttribute("data-lgw-union-count") ?? "0"),
-          pathValid: d.startsWith("M ") && d.endsWith("Z") && !d.includes("NaN"),
-          pathLen: d.length,
-        };
-      });
-      check(
-        "chrome-srgb",
-        "Phase 3: 5-shape GlassContainer fuses cleanly on Tier 1",
-        fusion5.fused === "true" && fusion5.count === 5 && fusion5.pathValid,
-        JSON.stringify(fusion5),
-      );
-      await page
-        .locator('[data-lgw-container="fusion-bench"]')
-        .first()
-        .screenshot({ path: path.join(out, "chrome-tier1-fusion5.png") });
-
-      // Explicit `engine="gpu-scene"` opt-in on Chromium: activates Tier 2 WebGL2 GPU scene + Worker.
-      await page.goto(`${base}/lab?engine=gpu-scene&backdrop=grid&paused=1`, {
-        waitUntil: "networkidle",
-      });
-      await hideLabControls(page);
-      await waitFrames(page, 24);
-      await page.waitForTimeout(450);
-      const gpuSceneOptIn = await page.evaluate(() => ({
-        tier: document.querySelector("[data-lgw-tier]")?.getAttribute("data-lgw-tier"),
-        barMirror: document.querySelector(".lgw-tabbar")?.getAttribute("data-lgw-mirror"),
-        barMode: document.querySelector(".lgw-tabbar")?.getAttribute("data-lgw-mirror-mode"),
-        hostKind: window.__lgwRenderHost?.kind() ?? null,
-        hostStatus: window.__lgwRenderHost?.status() ?? null,
-      }));
-      check(
-        "chrome-srgb",
-        'Explicit engine="gpu-scene" runs Tier 2 WebGL2 GPU scene + inline worker on Chromium',
-        gpuSceneOptIn.tier === "svg-content" &&
-          gpuSceneOptIn.barMirror === "scene" &&
-          gpuSceneOptIn.barMode === "webgl" &&
-          gpuSceneOptIn.hostKind === "worker" &&
-          gpuSceneOptIn.hostStatus === "ready",
-        JSON.stringify(gpuSceneOptIn),
-      );
-      await verifyWorkerBootDeadlines(
-        "chrome-srgb",
-        browser,
-        `${base}/lab?engine=gpu-scene&backdrop=grid&paused=1`,
-      );
-      await page
-        .locator(".lgw-container")
-        .first()
-        .screenshot({ path: path.join(out, "chrome-gpu-scene-grid.png") });
-    }
-
-    await browser.close();
-    return { mirrors, dockShot, monoShot };
-  };
-
-  const srgb = await captureChromeProfile("srgb");
-  const p3 = await captureChromeProfile("display-p3-d65");
-  check("chrome-p3", "Chromium Tier 1 creates 0 Tier-2 mirrors", p3.mirrors === 0, `mirrors=${p3.mirrors}`);
-
-  // Compare monochrome grid refraction between sRGB and Display-P3-D65 (Rule W7)!
-  // The tinted glass body (rgb 12,16,26) can differ by <=1-2 levels between sRGB & P3 uniformly
-  // across core and rim, whereas a broken chromatic displacement map causes rim delta ~21 & max ~239.
-  const browser = await chromium.launch({ channel: process.env.CHANNEL || "chrome", headless: true });
-  const page = await browser.newPage();
-  const monoDiff = await diffRimVsCore(page, srgb.monoShot, p3.monoShot);
-  const gridDiff = await diffRimVsCore(page, srgb.dockShot, p3.dockShot);
-  await browser.close();
-  check(
-    "chrome-p3",
-    "Chrome Display-P3-D65 rim matches sRGB without gamut pull loss or skew (Rule W7)",
-    monoDiff.rim <= monoDiff.core + 0.5 && monoDiff.max <= 4 && Math.abs(gridDiff.rim - gridDiff.core) <= 1.0,
-    `mono=${JSON.stringify(monoDiff)} grid=${JSON.stringify(gridDiff)}`,
-  );
-}
-
-// Taps one tab with a synthetic finger (pointerType "touch") that drifts `drift` px between
-// down and up, and records the selection pill on every frame until it settles. With `holdMs`
-// the finger stays down and still that long, then reports how far the pill sits from it.
-async function recordPhoneTabTap(page, drift, holdMs = 0) {
-  await page.locator(".lgw-tabbar").first().scrollIntoViewIfNeeded();
-  await waitFrames(page, 10);
-  return page.evaluate(async ({ drift, holdMs }) => {
-    const bar = document.querySelector(".lgw-tabbar");
-    const loupe = bar.closest(".lgw-tabbar-wrap")?.querySelector(".lgw-loupe");
-    const tabs = [...bar.querySelectorAll(".lgw-tabbar__track > .lgw-tab")];
-    const thumb = bar.querySelector(".lgw-tabbar__thumb");
-    const active = tabs.findIndex((t) => t.classList.contains("is-active"));
-    const target = active <= 1 ? active + 2 : active - 2; // always two tabs of travel
-    const pose = () => {
-      const m = /translate3d\((-?[\d.]+)px[^)]*\)\s*scale\((-?[\d.]+),\s*(-?[\d.]+)\)/.exec(thumb.style.transform);
-      return { x: m ? +m[1] : NaN, sx: m ? +m[2] : NaN, sy: m ? +m[3] : NaN, loupe: +(loupe?.style.opacity || 0) };
-    };
-    const frames = [];
-    let recording = true;
-    const loop = () => {
-      frames.push(pose());
-      if (recording) requestAnimationFrame(loop);
-    };
-    requestAnimationFrame(loop);
-    const frame = () => new Promise((r) => requestAnimationFrame(r));
-    await frame();
-    const r = tabs[target].getBoundingClientRect();
-    const x = r.left + r.width / 2;
-    const y = r.top + r.height / 2;
-    const ev = (type, cx, buttons) =>
-      new PointerEvent(type, {
-        bubbles: true,
-        cancelable: true,
-        composed: true,
-        pointerId: 21,
-        pointerType: "touch",
-        isPrimary: true,
-        clientX: cx,
-        clientY: y,
-        button: 0,
-        buttons,
-      });
-    tabs[target].dispatchEvent(ev("pointerdown", x, 1));
-    await frame();
-    if (drift) {
-      tabs[target].dispatchEvent(ev("pointermove", x + drift / 2, 1));
-      await frame();
-      tabs[target].dispatchEvent(ev("pointermove", x + drift, 1));
-      await frame();
-    }
-    let heldGap = null;
-    if (holdMs) {
-      await new Promise((done) => setTimeout(done, holdMs));
-      const t = thumb.getBoundingClientRect();
-      heldGap = +Math.abs(t.left + t.width / 2 - (x + drift)).toFixed(2);
-    }
-    tabs[target].dispatchEvent(ev("pointerup", x + drift, 0));
-    tabs[target].click();
-    await new Promise((done) => setTimeout(done, 1200));
-    recording = false;
-    let maxStep = 0;
-    let movingFrames = 0;
-    for (let i = 1; i < frames.length; i++) {
-      const d = Math.abs(frames[i].x - frames[i - 1].x);
-      if (d > 0.05) movingFrames++;
-      maxStep = Math.max(maxStep, d);
-    }
-    const xs = frames.map((f) => f.x);
-    return {
-      selected: tabs[target].classList.contains("is-active"),
-      heldGap,
-      travel: +(Math.max(...xs) - Math.min(...xs)).toFixed(1),
-      maxStep: +maxStep.toFixed(1),
-      // Share of the whole trip covered by the single biggest frame: ~1 for a teleport.
-      jumpShare: +(maxStep / Math.max(1, Math.max(...xs) - Math.min(...xs))).toFixed(3),
-      movingFrames,
-      peakLoupe: Math.max(...frames.map((f) => f.loupe)),
-      maxScaleOff: +Math.max(...frames.map((f) => Math.max(Math.abs(f.sx - 1), Math.abs(f.sy - 1)))).toFixed(3),
-    };
-  }, { drift, holdMs });
-}
-
-async function verifyPhoneTaps() {
-  const browser = await chromium.launch({ channel: process.env.CHANNEL || "chrome", headless: true });
-  const phone = async (reducedMotion) => {
-    const ctx = await browser.newContext({
-      viewport: { width: 393, height: 852 },
-      deviceScaleFactor: 3,
-      hasTouch: true,
-      isMobile: true,
-      reducedMotion,
-    });
-    const page = await ctx.newPage();
-    await page.goto(`${base}/`, { waitUntil: "networkidle" });
-    await waitFrames(page, 30);
-    return page;
-  };
-
-  // A teleport covers ~all of the trip in one frame (jumpShare ~1); the spring's biggest frame is ~0.11.
-  const normal = await phone("no-preference");
-  const clean = await recordPhoneTabTap(normal, 0);
-  const drifted = await recordPhoneTabTap(normal, 6);
-  // Past the 10 px touch slop the touch becomes a drag that starts two tabs away from the pill.
-  const dragged = await recordPhoneTabTap(normal, 14, 600);
-  const reducedPage = await phone("reduce");
-  const reduced = await recordPhoneTabTap(reducedPage, 0);
-  const reducedDrag = await recordPhoneTabTap(reducedPage, 14, 600);
-  await browser.close();
-
-  check(
-    "chrome-phone",
-    "Plain tap still flies with the lifted loupe",
-    clean.selected && clean.peakLoupe > 0.3 && clean.jumpShare <= 0.35,
-    JSON.stringify(clean),
-  );
-  check(
-    "chrome-phone",
-    "Tap whose finger drifts 6 px glides to the tab instead of teleporting (biggest frame <= 35% of the trip)",
-    drifted.selected && drifted.jumpShare <= 0.35,
-    JSON.stringify(drifted),
-  );
-  check(
-    "chrome-phone",
-    "Drag that starts two tabs away glides to the finger (biggest frame <= 35% of the trip)",
-    dragged.selected && dragged.jumpShare <= 0.35,
-    JSON.stringify(dragged),
-  );
-  check(
-    "chrome-phone",
-    "A finger held still mid-drag has the pill caught up under it (<= 1 px)",
-    dragged.heldGap !== null && dragged.heldGap <= 1 && reducedDrag.heldGap !== null && reducedDrag.heldGap <= 1,
-    `normal=${dragged.heldGap} reduced=${reducedDrag.heldGap}`,
-  );
-  check(
-    "chrome-phone",
-    "Reduce Motion drag start glides too (biggest frame <= 35% of the trip)",
-    reducedDrag.selected && reducedDrag.jumpShare <= 0.35,
-    JSON.stringify(reducedDrag),
-  );
-  check(
-    "chrome-phone",
-    "Reduce Motion still moves the pill (>= 10 frames, biggest frame <= 35% of the trip)",
-    reduced.selected && reduced.movingFrames >= 10 && reduced.jumpShare <= 0.35,
-    JSON.stringify(reduced),
-  );
-  check(
-    "chrome-phone",
-    "Reduce Motion shows no loupe, lift or stretch (scale stays 1)",
-    reduced.peakLoupe === 0 && reduced.maxScaleOff <= 0.002,
-    JSON.stringify(reduced),
-  );
-}
-
-// G1, first frame: on a cold browser (no compiled shaders), the first frame that paints Tier 2
-// glass must not also compile the GPU scene's shader and walk the whole scene. Phase 2 did both
-// in that frame: Firefox stalled it 642-773 ms, against 395 ms before. Counts waits, not wall
-// time, per animation frame: item-shader compile/link/status calls, `tier2.capture`, and
-// `tier2.copy` (Firefox's copy reads the GL canvas back, so it waits for any compile queued
-// before it; 19-36 ms in that frame without one). The first capture (one walk, then ~40 text,
-// gradient and SVG bitmaps) took 129-215 ms in one frame in Firefox; it is spread over frames.
-async function verifyFirstGlassFrame(engineName, browser) {
-  const page = await (await browser.newContext({ viewport: { width: 1280, height: 820 }, deviceScaleFactor: 2 })).newPage();
-  await page.addInitScript(() => {
-    let tel = null;
-    const timing = { firstFrame: null, firstSceneFrame: null };
-    window.__glassTiming = timing;
-    Object.defineProperty(window, "__lgwTelemetry", {
-      configurable: true,
-      get: () => tel,
-      set: (v) => {
-        tel = v;
-        v.setEnabled(true);
-        // Timestamp the submitted frames themselves. A cold first frame can spend hundreds
-        // of milliseconds in setup after the preceding animation-frame callback.
-        const tick = v.tick;
-        let drewScene = false;
-        v.tick = (name, ...args) => {
-          tick(name, ...args);
-          if (name === "tier2.sceneDraw") drewScene = true;
-          if (name === "tier2.frame" && timing.firstSceneFrame === null) {
-            const now = performance.now();
-            timing.firstFrame ??= now;
-            if (drewScene) timing.firstSceneFrame = now;
-          }
-        };
-      },
-    });
-    const GL = WebGL2RenderingContext.prototype;
-    const item = new WeakSet();
-    let itemMs = 0;
-    const origSource = GL.shaderSource;
-    GL.shaderSource = function (shader, src) {
-      if (src.includes("clipCoverage") || src.includes("aRect")) item.add(shader);
-      return origSource.call(this, shader, src);
-    };
-    const origAttach = GL.attachShader;
-    GL.attachShader = function (program, shader) {
-      if (item.has(shader)) item.add(program);
-      return origAttach.call(this, program, shader);
-    };
-    for (const name of ["compileShader", "linkProgram", "getShaderParameter", "getProgramParameter"]) {
-      const orig = GL[name];
-      GL[name] = function (target, ...rest) {
-        const t0 = performance.now();
-        try {
-          return orig.call(this, target, ...rest);
-        } finally {
-          if (item.has(target)) itemMs += performance.now() - t0;
-        }
-      };
-    }
-    window.__firstGlass = [];
-    let last = 0;
-    let prev = {};
-    const grew = (snap, key) => (snap[key]?.count ?? 0) - (prev[key]?.count ?? 0);
-    const loop = () => {
-      const now = performance.now();
-      const snap = tel ? tel.snapshot() : {};
-      if (last) {
-        window.__firstGlass.push({
-          gap: Math.round(now - last),
-          itemMs: +itemMs.toFixed(1),
-          captureMs: +((snap["tier2.capture"]?.ms ?? 0) - (prev["tier2.capture"]?.ms ?? 0)).toFixed(1),
-          copyMs: +((snap["tier2.copy"]?.ms ?? 0) - (prev["tier2.copy"]?.ms ?? 0)).toFixed(1),
-          tier2Frames: grew(snap, "tier2.frame"),
-          sceneDraws: grew(snap, "tier2.sceneDraw"),
-        });
-      }
-      itemMs = 0;
-      prev = snap;
-      last = now;
-      if (timing.firstFrame === null || now - timing.firstFrame < 4000) requestAnimationFrame(loop);
-    };
-    requestAnimationFrame(loop);
-  });
-  await page.goto(`${base}/lab?backdrop=feed`, { waitUntil: "networkidle" });
-  await page.waitForTimeout(3500);
-  const { frames, timing } = await page.evaluate(() => ({ frames: window.__firstGlass, timing: window.__glassTiming }));
-  await browser.close();
-  const firstIndex = frames.findIndex((f) => f.tier2Frames > 0);
-  const first = frames[firstIndex];
-  const takeover = frames.find((f, i) => i >= firstIndex && f.sceneDraws > 0);
-  const gpuSceneAfterMs = timing.firstSceneFrame === null ? null : timing.firstSceneFrame - timing.firstFrame;
-  const longestAfter = Math.max(0, ...frames.slice(Math.max(0, firstIndex)).map((f) => f.gap));
-  // Until the GPU scene takes over, the setup (shader calls + capture work) is spread over frames.
-  const setupFrames = takeover ? frames.slice(firstIndex, frames.indexOf(takeover) + 1) : [];
-  const worstSetupMs = Math.max(0, ...setupFrames.map((f) => +(f.itemMs + f.captureMs).toFixed(1)));
-  const detail = first
-    ? JSON.stringify({
-        firstGlassAt: timing.firstFrame,
-        firstGlassFrameMs: first.gap,
-        itemShaderMs: first.itemMs,
-        captureMs: first.captureMs,
-        copyMs: first.copyMs,
-        gpuSceneAfterMs,
-        worstSetupFrameMs: worstSetupMs,
-        longestFrameFromFirstGlass: longestAfter,
-      })
-    : "no Tier 2 frame";
-  check(
-    engineName,
-    "G1: the first frame that paints glass waits on no GPU-scene setup (shader + capture + GL copies under 60 ms)",
-    Boolean(first) && first.itemMs + first.captureMs + first.copyMs < 60,
-    detail,
-  );
-  check(
-    engineName,
-    "G1: until the GPU scene takes over, no frame spends over 50 ms on its setup (shader + capture)",
-    Boolean(takeover) && worstSetupMs < 50,
-    detail,
-  );
-  check(
-    engineName,
-    "G1: the GPU scene takes over within 1.5 s of the first glass frame",
-    Boolean(first && takeover) && gpuSceneAfterMs !== null && gpuSceneAfterMs <= 1500,
-    detail,
-  );
-}
-
-// Legibility over a live <canvas> (Phase 3, Tier 0 meter). The tab bar's sampler drew each
-// canvas pixel under the bar into a 1x1 canvas and read it back: a synchronous readback per
-// point, 10 per sample. Over the plasma in Chrome Tier 0 (a 2560x1640 canvas at DPR 2) that was
-// 11-18 ms per sample, every 420 ms. Counts those 1x1 reads for 1.5 s and reads the outcome.
-async function measureCanvasLegibility(page) {
-  return page.evaluate(async () => {
-    const proto = CanvasRenderingContext2D.prototype;
-    const tiny = (ctx) => ctx.canvas && ctx.canvas.width === 1 && ctx.canvas.height === 1;
-    let readbacks = 0;
-    let readbackMs = 0;
-    const origDraw = proto.drawImage;
-    const origRead = proto.getImageData;
-    const timed = (orig, count) =>
-      function (...args) {
-        if (!tiny(this)) return orig.apply(this, args);
-        const t0 = performance.now();
-        try {
-          return orig.apply(this, args);
-        } finally {
-          if (count) readbacks += 1;
-          readbackMs += performance.now() - t0;
-        }
-      };
-    proto.drawImage = timed(origDraw, true);
-    proto.getImageData = timed(origRead, false);
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    proto.drawImage = origDraw;
-    proto.getImageData = origRead;
-    const stage = document.querySelector("[data-lgw-tier]");
-    const root = document.querySelector("[data-lab-contrast]");
-    return {
-      readbacks,
-      readbackMs: +readbackMs.toFixed(1),
-      fg: stage?.getAttribute("data-fg") ?? null,
-      contrast: Number.parseFloat(root?.getAttribute("data-lab-contrast") ?? "0"),
-    };
-  });
-}
-
-// Legibility samples while the feed scrolls (Phase 3). The tab bar used to hit-test its 10 points
-// (and read back any canvas under them) on every scroll frame: 1-3.8 ms per frame in Tier 2.
-// Backdrop readings are spaced 120 ms apart (LEGIBILITY_SAMPLE_GAP_MS). A sample starts when it reads the
-// backdrop: in Tier 2 its burst of elementsFromPoint calls at the bar's 10 grid points, in Tier 0
-// the meter's readback (its fence; the hit tests follow when the colours come back). Scrolls 40
-// frames of 6 px, then rests 700 ms.
-async function recordScrollSampling(page) {
-  return page.evaluate(async () => {
-    const r = document.querySelector(".lgw-tabbar").getBoundingClientRect();
-    const pts = [];
-    for (const rf of [0.28, 0.72]) {
-      for (let c = 0; c < 5; c++) {
-        pts.push([
-          Math.min(innerWidth - 2, Math.max(2, r.left + ((c + 0.5) / 5) * r.width)),
-          Math.min(innerHeight - 2, Math.max(2, r.top + r.height * rf)),
-        ]);
-      }
-    }
-    // The sampler walks the grid in order, so a call at the first point starts a sample.
-    const near = ([px, py], x, y) => Math.abs(px - x) < 0.5 && Math.abs(py - y) < 0.5;
-    const samples = [];
-    const orig = Document.prototype.elementsFromPoint;
-    Document.prototype.elementsFromPoint = function (x, y) {
-      if (!pts.some((p) => near(p, x, y))) return orig.call(this, x, y);
-      const t = performance.now();
-      try {
-        return orig.call(this, x, y);
-      } finally {
-        if (near(pts[0], x, y) || samples.length === 0) samples.push([t, performance.now()]);
-        else samples[samples.length - 1][1] = performance.now();
-      }
-    };
-    const tier0 = document.querySelector("[data-lgw-tier]")?.getAttribute("data-lgw-tier") === "html-in-canvas";
-    const readbacks = [];
-    const origFence = WebGL2RenderingContext.prototype.fenceSync;
-    if (tier0) {
-      WebGL2RenderingContext.prototype.fenceSync = function (...args) {
-        readbacks.push(performance.now());
-        return origFence.apply(this, args);
-      };
-    }
-    const scroller =
-      document.scrollingElement.scrollHeight > innerHeight
-        ? window
-        : document.querySelector('[data-lgw-scroll-container="true"]');
-    const scrolls = [];
-    const onScroll = () => scrolls.push(performance.now());
-    scroller.addEventListener("scroll", onScroll, { passive: true });
-    const frame = () => new Promise((res) => requestAnimationFrame(() => res(performance.now())));
-    const frames = [await frame()];
-    for (let i = 0; i < 40; i++) {
-      scroller.scrollBy({ top: 6, behavior: "instant" });
-      frames.push(await frame());
-    }
-    await new Promise((res) => setTimeout(res, 700));
-    scroller.removeEventListener("scroll", onScroll);
-    Document.prototype.elementsFromPoint = orig;
-    WebGL2RenderingContext.prototype.fenceSync = origFence;
-
-    const first = scrolls[0] ?? Infinity;
-    const lastScroll = scrolls[scrolls.length - 1] ?? Infinity;
-    const starts = tier0 ? readbacks : samples.map(([t]) => t);
-    const gaps = [];
-    for (let i = 1; i < starts.length; i++) {
-      if (starts[i] >= first && starts[i] <= lastScroll) gaps.push(starts[i] - starts[i - 1]);
-    }
-    const trailing = starts.find((t) => t > lastScroll);
-    const intervals = frames.slice(1).map((t, i) => t - frames[i]).sort((a, b) => a - b);
-    const during = samples.filter(([t]) => t >= first && t <= lastScroll);
-    return {
-      scrolls: scrolls.length,
-      samplesDuringScroll: starts.filter((t) => t >= first && t <= lastScroll).length,
-      minGap: gaps.length ? +Math.min(...gaps).toFixed(1) : null,
-      trailingDelay: trailing ? +(trailing - lastScroll).toFixed(1) : null,
-      frameMs: +intervals[Math.floor(intervals.length / 2)].toFixed(1),
-      hitTestMsPerFrame: +(during.reduce((a, [s, e]) => a + e - s, 0) / (frames.length - 1)).toFixed(2),
-    };
-  });
-}
-
-function checkScrollSampling(engine, s) {
-  const detail = JSON.stringify(s);
-  check(
-    engine,
-    "Scroll: legibility samples at least 120 ms apart while the feed scrolls",
-    s.scrolls >= 20 && s.samplesDuringScroll >= 1 && (s.minGap === null || s.minGap >= 119),
-    detail,
-  );
-  check(
-    engine,
-    "Scroll: one more sample after the scroll stops, within 120 ms + 3 frames",
-    s.trailingDelay !== null && s.trailingDelay <= 120 + 3 * s.frameMs,
-    detail,
-  );
-}
-
-// The daylight feed's text colour and contrast readout, read as verify-firefox reads them: at the
-// top once the text is dark, then 620 px down over the stripes.
-async function readDaylightFeed(page, engineParam, tier) {
-  await page.goto(`${base}/lab?backdrop=feed${engineParam}`, { waitUntil: "networkidle" });
-  return page.evaluate(async (wantTier) => {
-    const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
-    const stage = () => document.querySelector("[data-lgw-tier]");
-    const t0 = performance.now();
-    while (
-      (stage()?.getAttribute("data-lgw-tier") !== wantTier || stage()?.getAttribute("data-fg") !== "dark") &&
-      performance.now() - t0 < 20000
-    ) {
-      await sleep(50);
-    }
-    await sleep(1000);
-    const read = () => ({
-      tier: stage()?.getAttribute("data-lgw-tier"),
-      fg: stage()?.getAttribute("data-fg"),
-      contrast: document.querySelector("[data-lab-contrast]")?.getAttribute("data-lab-contrast"),
-    });
-    const top = read();
-    const scroller =
-      document.scrollingElement.scrollHeight > innerHeight
-        ? window
-        : document.querySelector('[data-lgw-scroll-container="true"]');
-    scroller.scrollTo(0, 620);
-    await sleep(1100);
-    return { top, stripes: read() };
-  }, tier);
-}
-
-async function verifyTier0Legibility() {
-  const browser = await chromium.launch({ channel: process.env.CHANNEL || "chrome", headless: true });
-  const page = await (
-    await browser.newContext({ viewport: { width: 1280, height: 820 }, deviceScaleFactor: 2 })
-  ).newPage();
-  const errors = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => {
-    if (m.type() === "error" && !m.text().includes("ERR_NAME_NOT_RESOLVED")) errors.push(m.text());
-  });
-
-  await page.goto(`${base}/lab?backdrop=plasma&paused=1`, { waitUntil: "networkidle" });
-  // Headless Chrome's software GL takes ~8 s to bring Tier 0 up.
-  const tier = await page.evaluate(async () => {
-    const t0 = performance.now();
-    const read = () => document.querySelector("[data-lgw-tier]")?.getAttribute("data-lgw-tier");
-    while (read() !== "html-in-canvas" && performance.now() - t0 < 20000) {
-      await new Promise((res) => setTimeout(res, 100));
-    }
-    return read();
-  });
-  if (tier !== "html-in-canvas") {
-    console.log(`SKIP [chrome-tier0] Tier 0 legibility: this Chrome runs ${tier}, not html-in-canvas`);
-    await browser.close();
-    return;
   }
-  await hideLabControls(page);
-  await page.waitForTimeout(1500);
-  const legibility = await measureCanvasLegibility(page);
   check(
-    "chrome-tier0",
-    "Legibility over a live <canvas>: 0 synchronous pixel readbacks in 1.5 s, light text, contrast >= 4.5",
-    legibility.readbacks === 0 && legibility.fg === "light" && legibility.contrast >= 4.5,
-    JSON.stringify(legibility),
+    name,
+    "Keyboard focus ring shows and keeps the control's corners",
+    Object.values(rings).every((r) => r.alpha > 128 && r.width >= 1 && r.radius > 8),
+    JSON.stringify(rings),
   );
+  await page.evaluate(() => document.activeElement?.blur());
+}
 
-  const tier0 = await readDaylightFeed(page, "", "html-in-canvas");
-  const tier1 = await readDaylightFeed(page, "&engine=svg-backdrop", "svg-backdrop");
-  const same = (a, b) => a.fg === b.fg && a.contrast === b.contrast;
-  check(
-    "chrome-tier0",
-    "Daylight feed: Tier 0 picks Tier 1's text colour and contrast at the top and over the stripes (>= 4.5)",
-    tier0.top.tier === "html-in-canvas" &&
-      same(tier0.top, tier1.top) &&
-      same(tier0.stripes, tier1.stripes) &&
-      Number.parseFloat(tier0.stripes.contrast) >= 4.5,
-    JSON.stringify({ tier0, tier1 }),
-  );
+async function checkRedraw(name, page) {
+  await open(page, "/lab?backdrop=grid&paused=1&parked=1");
+  await page.keyboard.press("h");
+  await waitIdle(page);
+  const shot = (tag) => page.locator(DOCK).screenshot({ path: path.join(out, `${name}-grid${tag}.png`) });
+  const first = await shot("");
 
-  await page.goto(`${base}/lab?backdrop=feed&paused=1`, { waitUntil: "networkidle" });
+  if (name === "chrome-srgb") srgbDock = first;
+  if (name === "chrome-p3" && srgbDock) {
+    const delta = await diffPng(page, srgbDock, first);
+    check(name, "Display-P3 matches sRGB (mean Δ < 1.5)", delta.meanDelta < 1.5, JSON.stringify(delta));
+  }
+
+  // Some browsers bring a tab back with its canvases empty.
+  await page.evaluate(() => {
+    const { prototype } = WebGL2RenderingContext;
+    const { linkProgram } = prototype;
+    window.linked = 0;
+    prototype.linkProgram = function (program) {
+      window.linked += 1;
+      return linkProgram.call(this, program);
+    };
+    for (const canvas of document.querySelectorAll(".sklo-gl-canvas")) {
+      canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
+    }
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.waitForTimeout(500);
+  await waitIdle(page);
+  const tab = await diffPng(page, first, await shot("-tab-return"), { raw: true });
+  check(name, "Coming back to the tab redraws the same pixels (max Δ ≤ 2)", tab.maxDelta <= 2, JSON.stringify(tab));
+  const linked = await page.evaluate(() => window.linked);
+  check(name, "Coming back to the tab builds no shader again", linked === 0, `${linked} built again`);
+
   await page.evaluate(async () => {
-    const t0 = performance.now();
-    while (
-      document.querySelector("[data-lgw-tier]")?.getAttribute("data-lgw-tier") !== "html-in-canvas" &&
-      performance.now() - t0 < 20000
-    ) {
-      await new Promise((res) => setTimeout(res, 100));
-    }
+    const lost = window.__webgl2
+      .filter((gl) => !gl.isContextLost())
+      .map((gl) => gl.getExtension("WEBGL_lose_context"));
+    for (const ext of lost) ext.loseContext();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    for (const ext of lost) ext.restoreContext();
   });
-  await hideLabControls(page);
   await page.waitForTimeout(1200);
-  checkScrollSampling("chrome-tier0", await recordScrollSampling(page));
-
-  check("chrome-tier0", "Zero console or page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
-  await browser.close();
+  await waitIdle(page);
+  const restored = await diffPng(page, first, await shot("-context-restored"), { raw: true });
+  check(name, "A lost and restored WebGL context redraws the same pixels (max Δ ≤ 2)", restored.maxDelta <= 2, JSON.stringify(restored));
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page.waitForSelector('[role=menu][data-glass-mode="gl"]', { timeout: 15000 }).catch(() => {});
+  const mode = await page.locator("[role=menu]").getAttribute("data-glass-mode");
+  check(name, "A menu first opened after that is real glass", mode === "gl", String(mode));
+  await page.keyboard.press("Escape");
 }
 
-// The render worker's ready deadline: a slow but live worker must still win (else every load
-// races a fixed timeout and lands on one of two render paths), and a worker that never answers
-// must still hand over to the main thread about as fast as before.
-async function verifyWorkerBootDeadlines(engineName, browser, url) {
-  const run = async (initScript, arg) => {
-    const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 }, deviceScaleFactor: 2 });
-    const page = await ctx.newPage();
-    const errors = [];
-    page.on("pageerror", (e) => errors.push(e.message));
-    if (initScript) await page.addInitScript(initScript, arg);
-    const t0 = Date.now();
-    await page.goto(url, { waitUntil: "domcontentloaded" });
-    await page
-      .waitForFunction(() => window.__lgwRenderHost && window.__lgwRenderHost.status() !== "starting", null, {
-        timeout: 20000,
-        polling: 50,
-      })
-      .catch(() => {});
-    const settledMs = Date.now() - t0;
-    // The bar's mirror mode lands with the host's first renderBatch reply, an async round trip
-    // after "ready" (Firefox: 81-432 ms idle, more under load), so wait for it, don't sample it.
-    const { mode: barMode, modeWaitMs, modesSeen } = await waitForMirrorMode(page, { timeoutMs: 5000 });
-    const meta = await page.evaluate(() => ({
-      kind: window.__lgwRenderHost?.kind() ?? null,
-      status: window.__lgwRenderHost?.status() ?? null,
-    }));
-    await ctx.close();
-    return { ...meta, barMode, modeWaitMs, modesSeen, settledMs, errors };
+async function checkOptions(name, page) {
+  await open(page, "/lab?backdrop=grid&paused=1&parked=1");
+  await page.keyboard.press("h");
+  await waitIdle(page);
+  const set = async (props) => {
+    await page.evaluate((detail) => window.dispatchEvent(new CustomEvent("lab:props", { detail })), props);
+    await page.waitForTimeout(250);
+    await waitIdle(page, 15000);
   };
-  const plain = await run();
-  if (plain.status === "unsupported") {
-    check(engineName, "Worker boot deadlines (skipped: no worker here)", true, JSON.stringify(plain));
-    return;
-  }
-  // Hold the worker's "ready" reply 3 s, so it lands well past the old fixed 2.5 s deadline.
-  const slow = await run((delay) => {
-    const Base = window.Worker;
-    window.Worker = class extends Base {
-      set onmessage(fn) {
-        super.onmessage =
-          fn && ((e) => (e.data?.type === "ready" ? setTimeout(() => fn.call(this, e), delay) : fn.call(this, e)));
-      }
-      get onmessage() {
-        return super.onmessage;
-      }
-    };
-  }, 3000);
-  check(
-    engineName,
-    "Phase 3: a slow but live worker (ready 3 s late) still becomes the render host",
-    slow.kind === "worker" && slow.status === "ready" && slow.barMode === "webgl" && slow.errors.length === 0,
-    JSON.stringify(slow),
-  );
-  // A worker that never answers "start": the main thread must take over within the old 2.5 s.
-  const hung = await run(() => {
-    const Base = window.Worker;
-    window.Worker = class extends Base {
-      postMessage(message, transfer) {
-        if (message?.type === "start") return;
-        return super.postMessage(message, transfer);
-      }
-    };
+  const shot = () => page.locator(DOCK).screenshot();
+  const base = await shot();
+
+  // The first option needs shaders of its own.
+  await page.evaluate(() => {
+    let last = performance.now();
+    window.__longestBlock = 0;
+    window.__blockTimer = setInterval(() => {
+      window.__longestBlock = Math.max(window.__longestBlock, performance.now() - last);
+      last = performance.now();
+    }, 10);
   });
+  await set(OPTIONS.bezel);
+  const block = await page.evaluate(() => (clearInterval(window.__blockTimer), Math.round(window.__longestBlock)));
+  check(name, "Setting the first option blocks the page for less than 1 s", block < 1000, `${block} ms`);
+
+  const deltas = {};
+  for (const [option, props] of Object.entries(OPTIONS)) {
+    await set(props);
+    deltas[option] = (await diffPng(page, base, await shot())).maxDelta;
+  }
+  const dead = Object.keys(deltas).filter((option) => !(deltas[option] >= 4));
+  check(name, `All ${Object.keys(OPTIONS).length} material options change the glass`, dead.length === 0, JSON.stringify(dead.length ? dead : deltas));
+  await set({});
+  const back = await diffPng(page, base, await shot(), { raw: true });
+  check(name, "Undoing every option restores the same pixels (max Δ ≤ 2)", back.maxDelta <= 2, JSON.stringify(back));
+
+  const track = await page.evaluate(() => {
+    const el = document.querySelector(".sklo-switch");
+    const canvas = el.querySelector("canvas");
+    const box = canvas.getBoundingClientRect();
+    const scale = canvas.width / box.width;
+    // A column on the side of the track that the thumb leaves free, inside the round end.
+    const x = Math.round((el.getBoundingClientRect().left - box.left + 15) * scale);
+    const column = canvas.getContext("2d").getImageData(x, 0, 1, canvas.height).data;
+    return column.filter((v, i) => i % 4 === 3 && v > 200).length / scale;
+  });
+  check(name, "The switch draws its track 28 px high", Math.abs(track - 28) <= 1, `${track} px`);
+
+  const settle = {};
+  for (const response of [0.2, 0.7]) {
+    await set({ motion: { response } });
+    settle[response] = await page.evaluate(async () => {
+      const el = document.querySelector(".sklo-switch");
+      const canvas = el.querySelector("canvas");
+      const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+      const start = performance.now();
+      let changed = start;
+      let last = "";
+      el.click();
+      while (performance.now() - changed < 500 && performance.now() - start < 4000) {
+        await new Promise(requestAnimationFrame);
+        probe.clearRect(0, 0, 96, 48);
+        probe.drawImage(canvas, 0, 0, 96, 48);
+        const now = String(probe.getImageData(0, 0, 96, 48).data);
+        if (now !== last) changed = performance.now();
+        last = now;
+      }
+      return Math.round(changed - start);
+    });
+  }
+  check(name, "motion.response sets how long the switch takes", settle[0.7] > settle[0.2] * 1.8, `${settle[0.2]} ms at 0.2, ${settle[0.7]} ms at 0.7`);
+}
+
+/** The middle of the round button's glass, over a red picture, over nothing, and under one it is told to ignore. */
+async function checkPage(name, page) {
+  await open(page, "/lab?backdrop=grid&paused=1");
+  await waitIdle(page);
+  const redness = async (cover) => {
+    await page.evaluate((how) => {
+      document.querySelector("#cover")?.remove();
+      if (!how) return;
+      const picture = Object.assign(document.createElement("canvas"), { width: 8, height: 8 });
+      const ctx = picture.getContext("2d");
+      ctx.fillStyle = "#f00";
+      ctx.fillRect(0, 0, 8, 8);
+      const image = Object.assign(new Image(), { id: "cover", src: picture.toDataURL() });
+      const over = how === "ignored" ? 90 : 10;
+      image.style.cssText = `position:fixed;inset:0;width:100vw;height:100vh;z-index:${over}`;
+      image.toggleAttribute("data-sklo-ignore", how === "ignored");
+      document.body.append(image);
+    }, cover);
+    await page.waitForTimeout(500);
+    await waitIdle(page);
+    return page.evaluate(() => {
+      const canvas = document.querySelector(".sklo-button--icon-only canvas");
+      const { width, height } = canvas;
+      const [r, g] = canvas.getContext("2d").getImageData(width / 2, height / 2 - height / 6, 1, 1).data;
+      return r - g;
+    });
+  };
+  const over = { nothing: await redness(null), picture: await redness("behind"), ignored: await redness("ignored") };
+  await page.evaluate(() => document.querySelector("#cover")?.remove());
   check(
-    engineName,
-    "Phase 3: a worker that never answers falls back to the main thread within 4 s",
-    hung.kind === "local" &&
-      hung.status === "failed: timeout" &&
-      hung.settledMs < 4000 &&
-      hung.barMode === "webgl" &&
-      hung.errors.length === 0,
-    JSON.stringify(hung),
+    name,
+    "A picture behind the glass shows through it, one it is told to ignore doesn't",
+    over.picture > 60 && Math.abs(over.nothing) < 12 && Math.abs(over.ignored) < 12,
+    JSON.stringify(over),
   );
 }
 
-async function verifyTier2Engine(engineName, browser) {
-  const ctx = await browser.newContext({
-    viewport: { width: 1280, height: 820 },
-    deviceScaleFactor: 2,
-  });
-  const page = await ctx.newPage();
-  const errors = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => {
-    if (m.type() === "error" && !m.text().includes("ERR_NAME_NOT_RESOLVED")) {
-      errors.push(m.text());
-    }
-  });
-
-  // 1. Lab Grid (pure CSS checkerboard + rulings + color bars — ZERO data-lgw-backdrop tags!)
-  await page.goto(`${base}/lab?backdrop=grid&paused=1`, { waitUntil: "networkidle" });
-  await hideLabControls(page);
-  await waitFrames(page, 20);
-  await page.waitForTimeout(300);
-
-  const gridMeta = await page.evaluate(() => {
-    const stage = document.querySelector("[data-lgw-tier]");
-    const bar = document.querySelector(".lgw-tabbar");
-    const orb = document.querySelector(".lgw-orb");
-    const bodyMask = bar?.style.getPropertyValue("--lgw-body-mask") ?? "";
-    return {
-      tier: stage?.getAttribute("data-lgw-tier"),
-      barMirror: bar?.getAttribute("data-lgw-mirror"),
-      barMode: bar?.getAttribute("data-lgw-mirror-mode"),
-      orbMirror: orb?.getAttribute("data-lgw-mirror"),
-      orbMode: orb?.getAttribute("data-lgw-mirror-mode"),
-      isDirectPngMask: bodyMask.includes("data:image/png"),
-    };
-  });
-
-  check(
-    engineName,
-    "Grid auto-uses svg-content with WebGL scene mirror",
-    gridMeta.tier === "svg-content" && gridMeta.barMirror === "scene" && gridMeta.barMode === "webgl",
-    JSON.stringify(gridMeta),
+async function checkFeed(name, page) {
+  await open(page, "/lab?backdrop=feed&bench=feed", 1400);
+  const inks = await page.evaluate(() =>
+    Object.fromEntries(
+      [...document.querySelectorAll(".lab-dock__row--bench .sklo-button")].map((el) => [el.textContent.trim(), el.dataset.fg]),
+    ),
   );
+  check(name, "Buttons over the white card read dark text on their own", inks.Eight === "dark" && inks.Ten === "dark", JSON.stringify(inks));
+
+  const slider = await page.locator(".sklo-slider").first().boundingBox();
+  const y = slider.y + slider.height / 2;
+  await page.mouse.move(slider.x + slider.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(slider.x + slider.width + 80, y - 60, { steps: 4 });
+  await page.mouse.move(slider.x - 80, y - 200, { steps: 4 });
+  const selected = await page.evaluate(() => getSelection().toString().length);
+  await page.mouse.up();
+  check(name, "Dragging the slider selects no page text", selected === 0, `${selected} characters`);
+  await waitIdle(page);
+
+  const before = (await stats(page))?.page;
+  await page.evaluate(() => {
+    for (let i = 0; i < 6; i++) window.scrollBy(0, 48);
+  });
+  await page.waitForTimeout(80);
+  const during = (await stats(page))?.page;
   check(
-    engineName,
-    "Uses Retina direct-alpha PNG mask (no 1x SVG <mask> pixelation, Rule W12)",
-    gridMeta.isDirectPngMask,
+    name,
+    "Scrolling the feed reads the page 0 times, atlas ≤ 32 MiB",
+    before && during?.readings === before.readings && during.atlasBytes <= ATLAS_CAP_BYTES,
+    JSON.stringify({ before: before?.readings, during: during?.readings, atlasBytes: during?.atlasBytes }),
+  );
+}
+
+async function checkHomeAndPhone(name, page) {
+  await open(page, "/");
+  const missing = await page.evaluate(() =>
+    [".sklo-tabbar", ".sklo-button", ".sklo-switch", ".sklo-slider"].filter((sel) => !document.querySelector(sel)),
+  );
+  const frost = await surfacesOnFrost(page);
+  const idle = await waitIdle(page);
+  await page.screenshot({ path: path.join(out, `${name}-home.png`) });
+  check(
+    name,
+    "Homepage shows every control as real glass and settles to 0 fps",
+    missing.length === 0 && frost.length === 0 && idle?.contexts === 1 && idle.fps === 0,
+    JSON.stringify({ missing, frost, fps: idle?.fps, contexts: idle?.contexts }),
   );
 
-  // Measure actual rendered corner-arc flatness at device resolution (Rule W12)
-  for (const sel of [".lgw-tabbar", ".lgw-orb"]) {
-    const rim = await rimFlatness(page, sel);
-    check(
-      engineName,
-      `${sel} rim is anti-aliased at device resolution (Rule W12)`,
-      Boolean(rim && rim.rows > 8 && rim.flat <= 0.25),
-      JSON.stringify(rim),
-    );
+  const switched = [await themeSwitch(page)];
+  await waitIdle(page);
+  switched.push(await themeSwitch(page));
+  check(
+    name,
+    "Glass and its text follow a theme switch in the same frame",
+    switched.every(({ late }) => late === 0),
+    JSON.stringify(switched),
+  );
+
+  // Its own switch pinned, transitions off: only CSS hears of the system's theme.
+  await page.evaluate(() => localStorage.setItem("sklo-theme", document.documentElement.dataset.theme));
+  await page.addStyleTag({
+    content: `* { transition: none !important }
+      body :not([class*="sklo-"]) { background: none !important }
+      html, body { background: #fff !important }
+      @media (prefers-color-scheme: dark) { html, body { background: #000 !important } }`,
+  });
+  const ink = () => page.evaluate(() => document.querySelector(".sklo-button[data-fg]").dataset.fg);
+  const inks = [];
+  for (const colorScheme of ["light", "dark", "light"]) {
+    await page.emulateMedia({ colorScheme });
+    await page.waitForTimeout(600);
+    inks.push(await ink());
   }
+  await page.evaluate(() => localStorage.removeItem("sklo-theme"));
+  check(name, "Glass follows a system theme that only CSS hears of", inks.join() === "dark,light,dark", inks.join());
 
-  const dock = page.locator(".lgw-container").first();
-  const gridBent = await dock.screenshot({ path: path.join(out, `${engineName}-grid-bent.png`) });
-
-  // Compare with mirror hidden (flat frost-only baseline) to prove real geometric bending!
-  await page.evaluate(() => {
-    document.querySelectorAll(".lgw-backdrop-mirror").forEach((el) => (el.style.visibility = "hidden"));
-  });
-  await waitFrames(page, 4);
-  const gridFlat = await dock.screenshot({ path: path.join(out, `${engineName}-grid-flat.png`) });
-  await page.evaluate(() => {
-    document.querySelectorAll(".lgw-backdrop-mirror").forEach((el) => (el.style.visibility = ""));
-  });
-  const gridDiff = await diffRimVsCore(page, gridBent, gridFlat);
-  check(engineName, "CSS Grid visibly bends at glass rim (vs flat frost)", gridDiff.rim > 6, JSON.stringify(gridDiff));
-
-  // Verify idle-zero rAF on static Grid scene (after 550ms settle) — checks both main thread and worker.
-  await page.waitForTimeout(550);
-  const idleCanvasWrites = await page.evaluate(
-    () =>
-      new Promise((resolve) => {
-        const canvas = document.querySelector(".lgw-tabbar .lgw-backdrop-mirror__canvas");
-        if (!canvas) return resolve(-1);
-        const tel = window.__lgwTelemetry;
-        const rh = window.__lgwRenderHost;
-        tel?.setEnabled(true);
-        rh?.resetDraws();
-        const orig = CanvasRenderingContext2D.prototype.drawImage;
-        let calls = 0;
-        CanvasRenderingContext2D.prototype.drawImage = function (...args) {
-          if (this.canvas === canvas) calls++;
-          return orig.apply(this, args);
-        };
-        setTimeout(() => {
-          CanvasRenderingContext2D.prototype.drawImage = orig;
-          const hostDraws = rh ? Object.values(rh.draws()).reduce((a, b) => a + b, 0) : 0;
-          tel?.setEnabled(false);
-          resolve(Math.max(calls, hostDraws));
-        }, 450);
+  const overflow = {};
+  const cut = [];
+  await page.setViewportSize({ width: 390, height: 760 });
+  // The tab bar has labels only with the icons of the tests.
+  for (const url of ["/", "/lab?backdrop=grid&paused=1", "/lab?backdrop=grid&paused=1&icons=gradient"]) {
+    await open(page, url, 400);
+    overflow[url] = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    cut.push(...(await page.evaluate(() =>
+      [...document.querySelectorAll(".sklo-tab__label, .sklo-segment__label")].flatMap((label) => {
+        const text = document.createRange();
+        text.selectNodeContents(label);
+        const [room, needs] = [label.clientWidth, text.getBoundingClientRect().width];
+        return needs > room + 1 ? [`${label.dataset.label}: ${room} of ${needs.toFixed(0)} px`] : [];
       }),
-  );
-  check(engineName, "Idle static page does 0 mirror redraws/sec", idleCanvasWrites === 0, `redraws=${idleCanvasWrites}`);
+    )));
+  }
+  check(name, "Nothing is wider than a 390 px phone", Object.values(overflow).every((px) => px <= 0), JSON.stringify(overflow));
+  check(name, "Tabs and segments show their whole labels on a phone", cut.length === 0, cut.join(", "));
+}
 
-  // Phase 3: verify worker host status, off-switch (?lgwWorker=0), and CSP/iOS-16 fallback.
-  const hostInfo = await page.evaluate(() => ({
-    capable:
-      typeof Worker !== "undefined" &&
-      typeof OffscreenCanvas !== "undefined" &&
-      typeof HTMLCanvasElement.prototype.transferControlToOffscreen === "function",
-    kind: window.__lgwRenderHost?.kind() ?? null,
-    status: window.__lgwRenderHost?.status() ?? null,
-    readyMs: window.__lgwRenderHost?.readyMs() ?? null,
-  }));
-  check(
-    engineName,
-    "Phase 3: RenderHost uses inline worker when capable (or clean local host when unsupported)",
-    hostInfo.capable
-      ? hostInfo.kind === "worker" && hostInfo.status === "ready"
-      : hostInfo.kind === "local" && hostInfo.status === "unsupported",
-    JSON.stringify(hostInfo),
-  );
+/** Every page has one row in the list left of a wide page and one in the phone's sidebar, with the same icon. */
+async function checkSidebars(name, page) {
+  /** What the rows say, with each icon as its paths, and what is wrong with how they look. */
+  const read = (selector) =>
+    page.locator(selector).evaluateAll((rows) => ({
+      rows: rows.map((row) => ({
+        label: row.textContent.trim(),
+        icon: [...row.querySelectorAll("svg path")].map((path) => path.getAttribute("d")).join(" "),
+        current: row.getAttribute("aria-current") ?? "",
+      })),
+      cut: rows
+        .filter((row) => {
+          const text = document.createRange();
+          text.selectNodeContents(row);
+          const box = row.getBoundingClientRect();
+          return text.getBoundingClientRect().right > box.right - 8 || row.scrollWidth > row.clientWidth;
+        })
+        .map((row) => row.textContent.trim()),
+    }));
+  const wrong = [];
+  for (const url of ["/", "/components", "/components/segmented-control"]) {
+    await page.setViewportSize({ width: 390, height: 760 });
+    await open(page, url, 200);
+    await page.locator(".docs-glass-nav__toggle").click();
+    await page.locator(".sklo-sidebar__item").first().waitFor();
+    const phone = await read(".sklo-sidebar__item");
+    // Closing it goes one step back in the history, which would stop the next page from loading.
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !history.state?.skloPanel);
+    await page.setViewportSize({ width: 1280, height: 760 });
+    await open(page, url, 200);
+    const wide = await read(".docs-sidebar a");
+    const currents = wide.rows.filter(({ current }) => current === "page").length;
+    if (phone.rows.length === 0 || phone.rows.some(({ icon }) => !icon)) wrong.push(`${url}: the phone's rows have no icons`);
+    if (JSON.stringify(phone.rows) !== JSON.stringify(wide.rows)) {
+      const labels = wide.rows.map(({ label, icon }) => `${label}${icon ? "" : " (no icon)"}`);
+      wrong.push(`${url}: ${phone.rows.length} rows on a phone, ${wide.rows.length} on a wide page: ${labels.join(", ")}`);
+    }
+    if (currents !== 1) wrong.push(`${url}: ${currents} rows are the current page`);
+    const headings = await page.locator(".docs-sidebar h2").allInnerTexts();
+    if (headings.join() !== "Engine,Components") wrong.push(`${url}: the headings are "${headings.join()}"`);
+    if (wide.cut.length) wrong.push(`${url}: no room for ${wide.cut.join(", ")}`);
+  }
+  check(name, "The wide page's sidebar has the phone's rows, icons and current page, under its two headings", wrong.length === 0, wrong.join(" | "));
+}
 
-  // 2. Fused GlassContainer meniscus over CSS Grid!
-  await page.goto(`${base}/lab?backdrop=grid&paused=1&fused=1`, { waitUntil: "networkidle" });
-  await hideLabControls(page);
-  await waitFrames(page, 24);
-  await page
-    .waitForFunction(
-      () => {
-        const um = document.querySelector(".lgw-container .lgw-container__union-mirror");
-        return Boolean(um && !um.hidden);
-      },
-      null,
-      { timeout: 2500 },
-    )
-    .catch(() => {});
-  await waitFrames(page, 6);
-  const fusedMeta = await page.evaluate(() => {
-    const c = document.querySelector(".lgw-container");
-    const um = c?.querySelector(".lgw-container__union-mirror");
-    const r = c?.getBoundingClientRect();
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    return {
-      fused: c?.getAttribute("data-lgw-union"),
-      unionMirrorHidden: um?.hidden ?? true,
-      unionMirrorSize: um ? [um.width, um.height] : null,
-      expectedSize: r ? [Math.round(r.width * dpr), Math.round(r.height * dpr)] : null,
-      hostKind: window.__lgwRenderHost?.kind() ?? null,
-    };
+/** Puts one thing behind a whole menu, and compares a line of pixels 6 px into its button and its panel. */
+async function checkOneGlass(name, page) {
+  await open(page, "/components/menu", 300);
+  await page.addStyleTag({
+    content: `.component-workbench__frame { position: fixed !important; inset: 0 !important; height: auto !important; z-index: 60 !important; background: #000 !important }
+      .material-bench__grid { background: var(--behind) !important }`,
   });
+  const trigger = page.locator(".component-workbench__frame .sklo-menu__trigger");
+  const isRead = (more) => page.waitForFunction((n) => {
+    const { readings, reading } = window.__skloEngine.stats().page;
+    return readings >= n && !reading;
+  }, more);
+  const compare = async (behind) => {
+    await isRead(0);
+    const before = await page.evaluate((value) => {
+      document.documentElement.style.setProperty("--behind", value);
+      return window.__skloEngine.stats().page.readings;
+    }, behind);
+    // A busy browser takes over a second for it.
+    await isRead(before + 1);
+    await trigger.click();
+    await page.waitForTimeout(1200);
+    await page.mouse.move(2, 2);
+    await page.waitForTimeout(300);
+    const lines = [];
+    for (const [part, inset] of [[trigger, 22], [page.locator("[role=menu]"), 40]]) {
+      const box = await part.boundingBox();
+      const clip = { x: Math.round(box.x + inset), y: Math.round(box.y + 6), width: Math.round(box.width - 2 * inset), height: 1 };
+      lines.push(await lineOf(page, (await page.screenshot({ clip })).toString("base64")));
+    }
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(600);
+    return lines;
+  };
+  const off = {};
+  for (const flat of ["#0d1117", "#5a6350", "#f1ede4"]) {
+    const [button, panel] = await compare(flat);
+    off[flat] = +Math.max(...button.color.map((v, c) => Math.abs(v - panel.color[c]))).toFixed(1);
+  }
+  check(name, "One glass: a menu has the colour of its button", Object.values(off).every((d) => d <= 3), JSON.stringify(off));
+  const [button, panel] = await compare("repeating-linear-gradient(90deg, #0d1117 0 9px, #8fb7e8 9px 12px)");
   check(
-    engineName,
-    "Fused GlassContainer activates GPU meniscus mirror with exact pixel dimensions",
-    fusedMeta.fused === "true" &&
-      fusedMeta.unionMirrorHidden === false &&
-      Boolean(
-        fusedMeta.unionMirrorSize &&
-          fusedMeta.expectedSize &&
-          Math.abs(fusedMeta.unionMirrorSize[0] - fusedMeta.expectedSize[0]) <= 2 &&
-          Math.abs(fusedMeta.unionMirrorSize[1] - fusedMeta.expectedSize[1]) <= 2,
-      ),
-    JSON.stringify(fusedMeta),
+    name,
+    "One glass: a menu's rim shows as much as its button's",
+    button.detail > 20 && Math.abs(panel.detail / button.detail - 1) < 0.25,
+    `${panel.detail} and ${button.detail} levels`,
   );
-  await page.locator(".lgw-container").first().screenshot({ path: path.join(out, `${engineName}-grid-fused.png`) });
+}
 
-  // Phase 3: 5-shape GlassContainer fusion on Tier 2!
-  await page.goto(`${base}/lab?backdrop=grid&paused=1&bench=fusion`, { waitUntil: "networkidle" });
-  await hideLabControls(page);
-  await waitFrames(page, 24);
-  await page
-    .waitForFunction(
-      () => {
-        const um = document.querySelector('[data-lgw-container="fusion-bench"] .lgw-container__union-mirror');
-        return Boolean(um && !um.hidden);
-      },
-      null,
-      { timeout: 2500 },
-    )
-    .catch(() => {});
-  await waitFrames(page, 6);
-  const fusion5 = await page.evaluate(() => {
-    const c = document.querySelector('[data-lgw-container="fusion-bench"]');
-    const um = c?.querySelector(".lgw-container__union-mirror");
-    const d = c?.querySelector("mask path")?.getAttribute("d") ?? "";
-    return {
-      fused: c?.getAttribute("data-lgw-union"),
-      count: Number(c?.getAttribute("data-lgw-union-count") ?? "0"),
-      unionMirrorHidden: um?.hidden ?? true,
-      pathValid: d.startsWith("M ") && d.endsWith("Z") && !d.includes("NaN"),
-      hostKind: window.__lgwRenderHost?.kind() ?? null,
-    };
+/** Every component over the same page: the middle of each has the same colour and shows as much. */
+async function checkSameGlass(name, page) {
+  await open(page, "/lab?backdrop=grid&paused=1", 300);
+  await page.evaluate(() => {
+    const behind = document.createElement("div");
+    behind.id = "behind";
+    behind.style.cssText = "position: fixed; inset: 0; z-index: 1; background: #0d1117";
+    document.querySelector(".lab-dock").before(behind);
+    for (const part of document.querySelectorAll(".lab-dock .sklo-tab > *, .lab-dock .sklo-segment > *")) part.style.opacity = "0";
   });
-  check(
-    engineName,
-    "Phase 3: 5-shape GlassContainer fuses cleanly on Tier 2",
-    fusion5.fused === "true" && fusion5.count === 5 && fusion5.unionMirrorHidden === false && fusion5.pathValid,
-    JSON.stringify(fusion5),
-  );
-  await page
-    .locator('[data-lgw-container="fusion-bench"]')
-    .first()
-    .screenshot({ path: path.join(out, `${engineName}-tier2-fusion5.png`) });
-
-  // 3. Parked loupe over CSS Grid: GPU backdrop refraction + baseline alignment + W10/W11 map parity!
-  await page.goto(`${base}/lab?backdrop=grid&paused=1&parked=1`, { waitUntil: "networkidle" });
-  await hideLabControls(page);
-  await waitFrames(page, 20);
-  await page.waitForTimeout(300);
-
-  const loupeMeta = await page.evaluate(() => {
-    const loupe = document.querySelector(".lgw-loupe");
-    const clip = loupe?.querySelector(".lgw-loupe__content-clip");
-    const clipFilter = clip ? getComputedStyle(clip).filter : "";
-    const filterId = /url\(["']?#([^"')]+)/.exec(clipFilter)?.[1] ?? null;
-    const filterEl = filterId ? document.getElementById(filterId) : null;
-    const realLabel = document.querySelector(".lgw-tabbar .lgw-tab .lgw-tab__label");
-    const ghostLabel = document.querySelector(".lgw-loupe__ghost-bar .lgw-tab .lgw-tab__label");
-    const r1 = realLabel?.getBoundingClientRect();
-    const r2 = ghostLabel?.getBoundingClientRect();
-    return {
-      loupeMirror: loupe?.getAttribute("data-lgw-mirror"),
-      loupeMode: loupe?.getAttribute("data-lgw-mirror-mode"),
-      baselineDeltaY: r1 && r2 ? +Math.abs(r1.top - r2.top).toFixed(2) : null,
-      dispMaps: filterEl ? filterEl.querySelectorAll("feDisplacementMap").length : 0,
-      floods: filterEl ? filterEl.querySelectorAll("feFlood").length : 0,
-      overComposites: filterEl ? filterEl.querySelectorAll('feComposite[operator="over"]').length : 0,
-      bandMatrices: filterEl ? filterEl.querySelectorAll('feColorMatrix[result^="c_"]').length : 0,
-      hasAspectMatrix: Boolean(filterEl?.querySelector('feColorMatrix[result="map_aspect"]')),
-    };
+  await page.addStyleTag({
+    content: ".lab-dock .sklo-button > :not(canvas), [role=menu] > * { opacity: 0 !important } .lab-dock .sklo-button { color: transparent !important; text-shadow: none !important }",
   });
+  const dock = page.locator(".lab-dock");
+  // Clear of the lens at both ends, and of the pill on the first tab.
+  const parts = {
+    button: [dock.locator(".sklo-menu__trigger"), 18, 18],
+    tabs: [dock.locator(".sklo-tabbar"), 180, 26],
+    segments: [dock.locator(".sklo-segmented"), 110, 20],
+    menu: [page.locator("[role=menu]"), 40, 40],
+  };
+  const compare = async (behind) => {
+    await page.evaluate((value) => (document.querySelector("#behind").style.background = value), behind);
+    await page.waitForTimeout(500);
+    await parts.button[0].click();
+    await page.waitForSelector('[role=menu][data-glass-mode="gl"]');
+    await page.mouse.move(2, 2);
+    await page.waitForTimeout(1500); // the light of the click has gone out
+    const seen = {};
+    for (const [part, [element, left, right]] of Object.entries(parts)) {
+      const box = await element.boundingBox();
+      const clip = { x: Math.round(box.x + left), y: Math.round(box.y + box.height / 2), width: Math.round(box.width - left - right), height: 1 };
+      seen[part] = await lineOf(page, (await page.screenshot({ clip })).toString("base64"));
+    }
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(600);
+    return seen;
+  };
+  const off = {};
+  for (const flat of ["#0d1117", "#f1ede4"]) {
+    const { button, ...others } = await compare(flat);
+    for (const [part, { color }] of Object.entries(others)) {
+      off[`${part} ${flat}`] = +Math.max(...button.color.map((v, c) => Math.abs(v - color[c]))).toFixed(1);
+    }
+  }
+  check(name, "Same glass: every component has the colour of a button", Object.values(off).every((d) => d <= 3), JSON.stringify(off));
+  const lines = await compare("repeating-linear-gradient(90deg, #0d1117 0 9px, #8fb7e8 9px 12px)");
+  const detail = Object.fromEntries(Object.entries(lines).map(([part, line]) => [part, line.detail]));
+  // The stripes are 170 levels apart. A blur wider than they are leaves less than 10 of that.
   check(
-    engineName,
-    "Lifted tab-bar loupe bends backdrop on GPU WebGL2 with aligned label baseline",
-    loupeMeta.loupeMirror === "scene" &&
-      loupeMeta.loupeMode === "webgl" &&
-      loupeMeta.baselineDeltaY !== null &&
-      loupeMeta.baselineDeltaY <= 1.5,
-    JSON.stringify(loupeMeta),
+    name,
+    "Same glass: the page shows through the middle of every component, not a blur of it",
+    Object.values(detail).every((levels) => levels > 40 && Math.abs(levels / detail.button - 1) < 0.25),
+    JSON.stringify(detail),
   );
-  const loupeShot = await page.locator(".lgw-loupe").first().screenshot();
-  const loupeChroma = await page.evaluate(async (b64) => {
-    const img = new Image();
-    img.src = `data:image/png;base64,${b64}`;
-    await img.decode();
-    const c = document.createElement("canvas");
-    c.width = img.width;
-    c.height = img.height;
-    const cx = c.getContext("2d");
-    cx.drawImage(img, 0, 0);
-    const { data, width, height } = cx.getImageData(0, 0, c.width, c.height);
-    // Inspect upper icon band (y: 16..52% of loupe) where black icons sit on pure white grid.
-    let chromaPixels = 0;
-    let maxRgbSpread = 0;
-    const y0 = Math.floor(height * 0.16);
-    const y1 = Math.floor(height * 0.52);
-    for (let y = y0; y < y1; y++) {
-      for (let x = 2; x < width - 2; x++) {
-        const i = (y * width + x) * 4;
-        const spread = Math.max(data[i], data[i + 1], data[i + 2]) - Math.min(data[i], data[i + 1], data[i + 2]);
-        if (spread > maxRgbSpread) maxRgbSpread = spread;
-        if (spread >= 40) chromaPixels += 1;
+}
+
+/** The mean colour of a row of pixels, and how many levels of green lie between its darker and lighter ones. */
+const lineOf = (page, png) =>
+  page.evaluate(async (data64) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data64}`;
+    await image.decode();
+    const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(image, 0, 0);
+    const { data } = ctx.getImageData(0, 0, image.width, 1);
+    const color = [0, 1, 2].map((c) => data.filter((_, i) => i % 4 === c).reduce((sum, v) => sum + v, 0) / image.width);
+    const greens = [...data.filter((_, i) => i % 4 === 1)].sort((a, b) => a - b);
+    return { color, detail: greens[Math.floor(greens.length * 0.95)] - greens[Math.floor(greens.length * 0.05)] };
+  }, png);
+
+/** From the first frame of a page until its glass is up, and while a menu opens, nothing shows a CSS blur. */
+async function checkNoBlur(name, context) {
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    window.__blurred = {};
+    const { port1, port2 } = new MessageChannel();
+    // After every callback of the frame, so this is what gets painted.
+    port1.onmessage = () => {
+      for (const element of document.querySelectorAll("body *")) {
+        // An edge is a blur by design, and DialKit isn't ours.
+        if (element.closest(".sklo-scroll-edge, [class*=dialkit]")) continue;
+        const style = getComputedStyle(element);
+        const filter = style.backdropFilter ?? style.webkitBackdropFilter ?? "none";
+        if (!filter.includes("blur") || style.visibility === "hidden" || !element.getClientRects().length) continue;
+        const what = element.className.split(" ").slice(0, 2).join(".");
+        window.__blurred[what] = (window.__blurred[what] ?? 0) + 1;
       }
+      requestAnimationFrame(() => port2.postMessage(0));
+    };
+    requestAnimationFrame(() => port2.postMessage(0));
+  });
+  const seen = {};
+  for (const path of ["/", "/lab?backdrop=ribbon&paused=1"]) {
+    await open(page, path, 200);
+    const trigger = page.locator(".lab-dock .sklo-menu__trigger");
+    if (await trigger.count()) {
+      await trigger.click();
+      await page.waitForSelector('[role=menu][data-glass-mode="gl"]');
+      await page.getByRole("menuitem", { name: "Export Code" }).click();
+      await page.waitForTimeout(500);
     }
-    return { chromaPixels, maxRgbSpread };
-  }, loupeShot.toString("base64"));
-  // The raised content filter is `single`: one geometric displacement pass, no spectral bands,
-  // no opaque flood, no per-band composites. WebKit normalizes the map for one box-unit pass.
-  // A regression to spectral bands shows up as a second full-opacity glyph copy: the icon band
-  // jumps to thousands of chroma pixels (measured leak: 2268 px / spread 247) from 0 / <= 40.
-  const contentFilterIsSingle =
-    loupeMeta.dispMaps === 1 &&
-    loupeMeta.floods === 0 &&
-    loupeMeta.overComposites === 0 &&
-    loupeMeta.bandMatrices === 0 &&
-    (engineName === "webkit" ? loupeMeta.hasAspectMatrix : !loupeMeta.hasAspectMatrix);
-  check(
-    engineName,
-    "Lifted loupe content filter is single-pass geometric (no spectral bands, Rule W5)",
-    contentFilterIsSingle,
-    JSON.stringify(loupeMeta),
-  );
-  check(
-    engineName,
-    "Lifted loupe icon band has no chromatic fringe or doubled glyph copy",
-    loupeChroma.chromaPixels === 0 && loupeChroma.maxRgbSpread <= 40,
-    JSON.stringify({ ...loupeChroma, passThreshold: "0 px / spread <= 40" }),
-  );
-  await page.locator(".lgw-container").first().screenshot({ path: path.join(out, `${engineName}-grid-parked.png`) });
+    Object.assign(seen, await page.evaluate(() => window.__blurred));
+  }
+  check(name, "No CSS blur is ever painted in place of the glass", Object.keys(seen).length === 0, `frames: ${JSON.stringify(seen)}`);
+  await page.close();
+}
 
-  // Rules W10 & W11: verify all 3 loupes' displacement maps land on the loupe matching Chromium!
-  for (const [label, press, clip] of LOUPES) {
-    const ref = chromeLensRef.get(label);
-    const got = await lensMapProfile(page, press, clip);
-    if (!ref || !got) {
-      check(engineName, `${label} loupe map lands on loupe (Rules W10/W11)`, false, `ref=${!!ref} got=${!!got}`);
-      continue;
-    }
-    let worst = 0;
-    let sum = 0;
-    for (let i = 0; i < ref.length; i++) {
-      const d = Math.max(Math.abs(ref[i][0] - got[i][0]), Math.abs(ref[i][1] - got[i][1]));
-      if (d > worst) worst = d;
-      sum += d;
-    }
-    const mean = sum / ref.length;
-    check(
-      engineName,
-      `${label} loupe map lands on loupe matching Chromium (Rules W10/W11)`,
-      worst <= 24 && mean <= 6,
-      `max Δ=${worst} mean Δ=${mean.toFixed(1)}`,
-    );
+/** The docs pages are not in the public repo, so a checkout without them has nothing to check here. */
+async function checkComponentPages(name, page) {
+  // Fetched by the page: Playwright's own client trips over connections the server closed for being idle.
+  const get = (url) => page.evaluate(async (u) => fetch(u).then(async (r) => ({ status: r.status, html: await r.text() })), url);
+  const index = await get("/components");
+  if (index.status !== 200) return console.log(`  ${name}: no component pages in this checkout`);
+  const slugs = [...new Set([...index.html.matchAll(/href="\/components\/([\w-]+)"/g)].map((m) => m[1]))];
+  const broken = {};
+  for (const slug of slugs) {
+    await open(page, `/components/${slug}`, 100);
+    const clip = await page.locator(".component-workbench__frame").evaluate((el) => getComputedStyle(el).overflow).catch(() => "no bench");
+    const frost = await surfacesOnFrost(page);
+    const code = await page.locator("pre").first().innerText().catch(() => "");
+    if (clip !== "hidden" || frost.length || !code.includes("<Glass")) broken[slug] = { clip, frost, code: code.length };
+  }
+  check(name, `All ${slugs.length} component pages open styled, on real glass`, slugs.length === 18 && !Object.keys(broken).length, JSON.stringify(broken));
+  await checkPlainPanes(name, page.context().browser(), slugs, check);
+
+  if (slugs.includes("menu")) await checkOneGlass(name, page);
+  if (slugs.includes("scroll-edge")) {
+    await open(page, "/components/scroll-edge", 300);
+    const edge = await page.locator(".component-workbench__frame").evaluate(async (frame) => {
+      const scroller = [...frame.querySelectorAll("*")].find((el) => /auto|scroll/.test(getComputedStyle(el).overflowY));
+      const shown = async (top) => {
+        scroller.scrollTop = top;
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        return Number(frame.querySelector(".sklo-scroll-edge").style.getPropertyValue("--sklo-edge-opacity"));
+      };
+      return { start: await shown(0), end: await shown(scroller.scrollHeight) };
+    });
+    check(name, "The scroll edge clears at the end of what scrolls under it", edge.start === 1 && edge.end === 0, JSON.stringify(edge));
   }
 
-  // 4. Lab Ribbon (inline <svg>!)
-  await page.goto(`${base}/lab?backdrop=ribbon&paused=1`, { waitUntil: "networkidle" });
-  await hideLabControls(page);
-  await waitFrames(page, 24);
-  await page.waitForTimeout(450);
-  const ribbonBent = await page.locator(".lgw-container").first().screenshot({
-    path: path.join(out, `${engineName}-ribbon-bent.png`),
-  });
-  await page.evaluate(() => {
-    document.querySelectorAll(".lgw-backdrop-mirror").forEach((el) => (el.style.visibility = "hidden"));
-  });
-  await waitFrames(page, 4);
-  const ribbonFlat = await page.locator(".lgw-container").first().screenshot();
-  const ribbonDiff = await diffRimVsCore(page, ribbonBent, ribbonFlat);
-  check(engineName, "Inline <svg> Ribbon visibly bends at glass rim", ribbonDiff.rim > 3.5, JSON.stringify(ribbonDiff));
-
-  // 5. Lab Plasma (live <canvas> + vignette) + motion frame timing!
-  await page.goto(`${base}/lab?backdrop=plasma&paused=1`, { waitUntil: "networkidle" });
-  await hideLabControls(page);
-  await waitFrames(page, 20);
-  await page.waitForTimeout(300);
-  await page.locator(".lgw-container").first().screenshot({
-    path: path.join(out, `${engineName}-plasma-bent.png`),
-  });
-
-  // Measure moving-glass frame times + GPU telemetry over 60 frames on Plasma
-  const timing = await page.evaluate(
-    () =>
-      new Promise((resolve) => {
-        const tel = window.__lgwTelemetry;
-        if (tel) {
-          tel.setEnabled(true);
-          tel.reset();
-        }
-        const dockEl = document.querySelector(".lab-chrome-dock");
-        const times = [];
-        let last = performance.now();
-        let i = 0;
-        const step = (now) => {
-          times.push(now - last);
-          last = now;
-          if (dockEl) dockEl.style.transform = `translate3d(${-50 + Math.sin(i * 0.15) * 12}%, 0, 0)`;
-          if (++i < 60) requestAnimationFrame(step);
-          else {
-            if (dockEl) dockEl.style.transform = "";
-            const snap = tel ? tel.snapshot() : null;
-            if (tel) tel.setEnabled(false);
-            times.sort((a, b) => a - b);
-            resolve({
-              p50: +times[Math.floor(times.length * 0.5)].toFixed(1),
-              p95: +times[Math.floor(times.length * 0.95)].toFixed(1),
-              glResizes: snap?.["tier2.glResize"]?.count ?? 0,
-              frames: snap?.["tier2.frame"]?.count ?? 0,
-              paintMs: snap?.["tier2.paint"]?.ms ?? 0,
-              frostMs: snap?.["tier2.frost"]?.ms ?? 0,
-              glassMs: snap?.["tier2.glass"]?.ms ?? 0,
-              copyMs: snap?.["tier2.copy"]?.ms ?? 0,
-            });
-          }
-        };
-        requestAnimationFrame(step);
-      }),
-  );
-  // Previous CPU SVG mirror ran at 105ms p50 / 109ms p95 in WebKit; GPU WebGL2 stays well under 65ms even in headless SW!
-  check(engineName, "Moving-glass frame time well below 105ms CPU baseline", timing.p50 < 65, JSON.stringify(timing));
-  check(
-    engineName,
-    "Zero GL backbuffer reallocations during 60 moving frames (packed quantized canvas)",
-    timing.frames > 0 && timing.glResizes === 0,
-    `frames=${timing.frames} glResizes=${timing.glResizes}`,
-  );
-
-  await page.goto(`${base}/lab?backdrop=feed&paused=1`, { waitUntil: "networkidle" });
-  await hideLabControls(page);
-  await waitFrames(page, 24);
-  await page.waitForTimeout(1200);
-  checkScrollSampling(engineName, await recordScrollSampling(page));
-
-  await verifyGpuScene(engineName, page);
-
-  // Phase 3: verify ?lgwWorker=0 off-switch and automatic CSP / blocked-Worker fallback.
-  await page.goto(`${base}/lab?backdrop=grid&paused=1&lgwWorker=0`, { waitUntil: "networkidle" });
-  await waitFrames(page, 20);
-  await page.waitForTimeout(300);
-  const offSwitch = await page.evaluate(() => ({
-    kind: window.__lgwRenderHost?.kind() ?? null,
-    status: window.__lgwRenderHost?.status() ?? null,
-    barMode: document.querySelector(".lgw-tabbar")?.getAttribute("data-lgw-mirror-mode"),
-  }));
-  check(
-    engineName,
-    "Phase 3: ?lgwWorker=0 off-switch forces LocalRenderHost with WebGL refraction",
-    offSwitch.kind === "local" && offSwitch.status === "off" && offSwitch.barMode === "webgl",
-    JSON.stringify(offSwitch),
-  );
-
-  const fbCtx = await browser.newContext({ viewport: { width: 1280, height: 820 }, deviceScaleFactor: 2 });
-  const fbPage = await fbCtx.newPage();
-  const fbErrors = [];
-  fbPage.on("pageerror", (e) => fbErrors.push(e.message));
-  await fbPage.addInitScript(() => {
-    const OrigWorker = window.Worker;
-    window.Worker = function BlockedWorker() {
-      throw new DOMException("Blocked by CSP", "SecurityError");
-    };
-    window.Worker.prototype = OrigWorker?.prototype;
-  });
-  await fbPage.goto(`${base}/lab?backdrop=grid&paused=1&fused=1`, { waitUntil: "networkidle" });
-  await waitFrames(fbPage, 24);
-  await fbPage.waitForTimeout(450);
-  const fbMeta = await fbPage.evaluate(() => ({
-    kind: window.__lgwRenderHost?.kind() ?? null,
-    status: window.__lgwRenderHost?.status() ?? null,
-    fused: document.querySelector(".lgw-container")?.getAttribute("data-lgw-union"),
-    unionHidden: document.querySelector(".lgw-container__union-mirror")?.hidden ?? true,
-  }));
-  await fbPage.goto(`${base}/lab?backdrop=grid&paused=1`, { waitUntil: "networkidle" });
-  await waitFrames(fbPage, 20);
-  await fbPage.waitForTimeout(300);
-  const fbBarMode = await fbPage.evaluate(
-    () => document.querySelector(".lgw-tabbar")?.getAttribute("data-lgw-mirror-mode"),
-  );
-  await fbCtx.close();
-  check(
-    engineName,
-    "Phase 3: blocked/unsupported worker falls back cleanly to LocalRenderHost (incl. fused union)",
-    fbMeta.kind === "local" &&
-      fbMeta.fused === "true" &&
-      fbMeta.unionHidden === false &&
-      fbBarMode === "webgl" &&
-      fbErrors.length === 0,
-    JSON.stringify({ ...fbMeta, fbBarMode, fbErrors }),
-  );
-
-  await verifyWorkerBootDeadlines(engineName, browser, `${base}/lab?backdrop=grid&paused=1`);
-
-  // G4: Simulated iOS 16 (no transferControlToOffscreen), visibilitychange resume (WebKit Bug 267291),
-  // and WebGL2 context loss/restore recovery.
-  const g4Ctx = await browser.newContext({ viewport: { width: 1280, height: 820 }, deviceScaleFactor: 2 });
-  const g4Page = await g4Ctx.newPage();
-  const g4Errors = [];
-  g4Page.on("pageerror", (e) => g4Errors.push(e.message));
-  await g4Page.addInitScript(() => {
-    delete HTMLCanvasElement.prototype.transferControlToOffscreen;
-    window.__lgwCapturedGl = [];
-    const origGetContext = HTMLCanvasElement.prototype.getContext;
-    HTMLCanvasElement.prototype.getContext = function (type, attrs) {
-      const ctx = origGetContext.call(this, type, attrs);
-      if (type === "webgl2" && ctx) window.__lgwCapturedGl.push(ctx);
-      return ctx;
-    };
-  });
-  await g4Page.goto(`${base}/lab?backdrop=grid&paused=1`, { waitUntil: "networkidle" });
-  await waitFrames(g4Page, 24);
-  await g4Page.waitForTimeout(450);
-  const g4 = await g4Page.evaluate(async () => {
-    const waitF = (n) =>
-      new Promise((res) => {
-        let left = n;
-        const step = () => (--left <= 0 ? res() : requestAnimationFrame(step));
-        requestAnimationFrame(step);
-      });
-    const hostKind = window.__lgwRenderHost?.kind() ?? null;
-    const hostStatus = window.__lgwRenderHost?.status() ?? null;
-    const initialMode = document.querySelector(".lgw-tabbar")?.getAttribute("data-lgw-mirror-mode");
-
-    // 1. visibilitychange hidden -> visible must trigger a clean repaint
-    const tel = window.__lgwTelemetry;
-    tel?.setEnabled(true);
-    tel?.reset();
-    let hiddenVal = true;
-    Object.defineProperty(document, "hidden", { configurable: true, get: () => hiddenVal });
-    document.dispatchEvent(new Event("visibilitychange"));
-    await waitF(3);
-    hiddenVal = false;
-    document.dispatchEvent(new Event("visibilitychange"));
-    await waitF(10);
-    const resumeFrames = tel?.snapshot()?.["tier2.frame"]?.count ?? 0;
-
-    // 2. WEBGL_lose_context -> restoreContext must recreate context and repaint mirrors
-    tel?.reset();
-    const gl = (window.__lgwCapturedGl ?? []).find((c) => c && !c.isContextLost());
-    const loseExt = gl?.getExtension("WEBGL_lose_context") ?? null;
-    let contextLostTested = false;
-    if (loseExt) {
-      contextLostTested = true;
-      loseExt.loseContext();
-      await waitF(4);
-      loseExt.restoreContext();
-      await waitF(16);
-    }
-    const restoreFrames = tel?.snapshot()?.["tier2.frame"]?.count ?? 0;
-    const restoredMode = document.querySelector(".lgw-tabbar")?.getAttribute("data-lgw-mirror-mode");
-    tel?.setEnabled(false);
-    return {
-      hostKind,
-      hostStatus,
-      initialMode,
-      resumeFrames,
-      contextLostTested,
-      restoreFrames,
-      restoredMode,
-    };
-  });
-  await g4Ctx.close();
-  check(
-    engineName,
-    "G4: simulated iOS 16 fallback + visibilitychange & WebGL context-restore recovery",
-    g4.hostKind === "local" &&
-      g4.hostStatus === "unsupported" &&
-      g4.initialMode === "webgl" &&
-      g4.resumeFrames > 0 &&
-      (!g4.contextLostTested || (g4.restoreFrames > 0 && g4.restoredMode === "webgl")) &&
-      g4Errors.length === 0,
-    JSON.stringify({ ...g4, g4Errors }),
-  );
-
-  // Phase 4: opt-in iOS ProMotion 120 Hz pacer (active during scroll on iOS UA, auto-sleeps at rest,
-  // stays dormant under prefers-reduced-motion: reduce).
-  const pmCtx = await browser.newContext({
-    viewport: { width: 414, height: 844 },
-    deviceScaleFactor: 2,
-    userAgent:
-      "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
-  });
-  const pmPage = await pmCtx.newPage();
-  const pmErrors = [];
-  pmPage.on("pageerror", (e) => pmErrors.push(e.message));
-  await pmPage.goto(`${base}/lab?backdrop=feed&proMotion=1`, { waitUntil: "networkidle" });
-  await waitFrames(pmPage, 24);
-  await pmPage.waitForTimeout(500);
-  const pm = await pmPage.evaluate(async () => {
-    const read = () => window.__lgwProMotion?.() ?? null;
-    const atRestBefore = read();
-    for (let i = 0; i < 18; i++) {
-      window.scrollTo({ top: window.scrollY + 14, behavior: "instant" });
-      await new Promise((r) => requestAnimationFrame(r));
-    }
-    const duringScroll = read();
-    const boostEl = document.querySelector("[data-lgw-promotion-boost]");
-    const boostA11y = boostEl
-      ? {
-          ariaHidden: boostEl.getAttribute("aria-hidden"),
-          pointerEvents: getComputedStyle(boostEl).pointerEvents,
-        }
-      : null;
-    await new Promise((r) => setTimeout(r, 500));
-    const atRestAfter = read();
-    return { atRestBefore, duringScroll, boostA11y, atRestAfter };
-  });
-  await pmCtx.close();
-
-  const pmReducedCtx = await browser.newContext({
-    viewport: { width: 414, height: 844 },
-    deviceScaleFactor: 2,
-    reducedMotion: "reduce",
-    userAgent:
-      "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
-  });
-  const pmReducedPage = await pmReducedCtx.newPage();
-  // Unpatched system moz-firefox ignores Playwright's reducedMotion context option; shim matchMedia
-  // when the engine doesn't report reduced motion so we genuinely test the library's Reduced Motion guard.
-  await pmReducedPage.addInitScript(() => {
-    const orig = window.matchMedia.bind(window);
-    if (orig("(prefers-reduced-motion: reduce)").matches) return;
-    window.matchMedia = (query) => {
-      const res = orig(query);
-      if (query.includes("prefers-reduced-motion") && query.includes("reduce")) {
-        return new Proxy(res, {
-          get(target, prop) {
-            if (prop === "matches") return true;
-            const v = Reflect.get(target, prop, target);
-            return typeof v === "function" ? v.bind(target) : v;
-          },
-        });
-      }
-      return res;
-    };
-  });
-  await pmReducedPage.goto(`${base}/lab?backdrop=feed&proMotion=1`, { waitUntil: "networkidle" });
-  await waitFrames(pmReducedPage, 12);
-  const pmReduced = await pmReducedPage.evaluate(() => ({
-    mqReduced: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-    status: window.__lgwProMotion?.() ?? null,
-    hasBoostEl: Boolean(document.querySelector("[data-lgw-promotion-boost]")),
-  }));
-  await pmReducedCtx.close();
-
-  check(
-    engineName,
-    "Phase 4: opt-in proMotion120Hz pulses & paces during iOS scroll, auto-sleeps at rest, and stays off under Reduce Motion",
-    Boolean(pm.duringScroll?.enabled) &&
-      Boolean(pm.duringScroll?.iosWebKit) &&
-      Boolean(pm.duringScroll?.desynchronized) &&
-      Boolean(pm.duringScroll?.boosting) &&
-      (pm.duringScroll?.pulses ?? 0) >= 1 &&
-      pm.boostA11y?.ariaHidden === "true" &&
-      pm.boostA11y?.pointerEvents === "none" &&
-      pm.atRestAfter?.boosting === false &&
-      pmReduced.mqReduced === true &&
-      pmReduced.hasBoostEl === false &&
-      !pmReduced.status?.enabled &&
-      pmErrors.length === 0,
-    JSON.stringify({
-      during: pm.duringScroll,
-      afterRestBoosting: pm.atRestAfter?.boosting,
-      boostA11y: pm.boostA11y,
-      reduced: pmReduced,
-      pmErrors,
-    }),
-  );
-
-  check(engineName, "Zero console or page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
-  await browser.close();
+  const moved = {};
+  for (const url of ["/toolkit", "/toolkit/fusion", "/reference/props", "/reference/engines", "/components/glass-stage", "/components/glass-button"]) {
+    moved[url] = (await get(url)).status;
+  }
+  check(name, "Links to pages that moved still land somewhere", Object.values(moved).every((s) => s === 200), JSON.stringify(moved));
 }
 
-await verifyChrome();
-await verifyTier0Legibility();
-await verifyPhoneTaps();
-
-if (webkitPath) {
-  console.log(`\nRunning WebKit (${webkitPath})...`);
-  await verifyTier2Engine("webkit", await webkit.launch({ executablePath: webkitPath }));
-  await verifyFirstGlassFrame("webkit", await webkit.launch({ executablePath: webkitPath }));
-} else {
-  console.log("Skipping WebKit (set WEBKIT_PATH to run).");
+for (const name of Object.keys(engines).filter((engine) => picked.includes(engine))) {
+  const browser = await engines[name]();
+  try {
+    const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 2 });
+    // Keeps every WebGL2 context the page makes, so checkRedraw can lose the engine's, and notes when
+    // each control became glass.
+    await context.addInitScript(() => {
+      const at = new Map();
+      new MutationObserver((records) => {
+        for (const { target } of records) {
+          if (target.dataset.glassMode === "gl" && !at.has(target)) at.set(target, performance.now());
+        }
+        window.__glassAt = [...at.values()];
+      }).observe(document, { subtree: true, attributes: true, attributeFilter: ["data-glass-mode"] });
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      window.__webgl2 = [];
+      HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+        const ctx = getContext.call(this, type, ...rest);
+        if (type === "webgl2" && ctx && !window.__webgl2.includes(ctx)) window.__webgl2.push(ctx);
+        return ctx;
+      };
+    });
+    const page = await context.newPage();
+    const errors = collectErrors(page);
+    await checkEngine(name, page);
+    await checkNoBlur(name, context);
+    await checkControls(name, page);
+    await checkSameGlass(name, page);
+    await checkRedraw(name, page);
+    await checkOptions(name, page);
+    await checkPage(name, page);
+    await checkFeed(name, page);
+    await checkHomeAndPhone(name, page);
+    await checkSidebars(name, page);
+    await page.setViewportSize(VIEWPORT);
+    await checkComponentPages(name, page);
+    check(name, "Zero console or page errors", errors.length === 0, errors.join(" | "));
+  } finally {
+    await browser.close();
+  }
 }
-
-console.log("\nRunning Firefox...");
-await verifyTier2Engine(
-  "firefox",
-  await firefox.launch({ channel: process.env.FIREFOX_CHANNEL ?? "moz-firefox" }),
-);
-await verifyFirstGlassFrame("firefox", await firefox.launch({ channel: process.env.FIREFOX_CHANNEL ?? "moz-firefox" }));
-
-writeFileSync(path.join(out, "results.json"), JSON.stringify(results, null, 2));
-console.log(`\n${results.length - failures} passed, ${failures} failed. Output: ${out}`);
-process.exit(failures ? 1 : 0);
+finish();
