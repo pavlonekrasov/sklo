@@ -37,10 +37,34 @@ jobs:
       - run: pnpm test
       - run: pnpm publint
 
+  # One job for each, side by side: without a GPU they take too long for one, and what fails in one of
+  # them would hide what is wrong in the next.
   browsers:
-    name: Icon slots in Chrome, WebKit and Firefox
+    name: ${{ matrix.name }} in Chrome, WebKit and Firefox
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Icon slots
+            output: verify-icon-slots
+            run: pnpm verify:icons
+          - name: Motion
+            output: verify-motion
+            run: pnpm verify:motion
+          - name: Components
+            output: verify-components
+            run: pnpm verify:components
+          - name: Panels
+            output: verify-panels
+            run: pnpm verify:panels
+          - name: Sidebar
+            output: verify-sidebar
+            run: pnpm verify:sidebar
+          - name: Choices
+            output: verify-choices
+            run: pnpm verify:choices
     env:
       # Playwright's own Firefox. Locally the scripts default to the system Firefox (moz-firefox).
       FIREFOX_CHANNEL: ""
@@ -68,27 +92,19 @@ jobs:
           echo "FIREFOX_HEADED=1" >> "$GITHUB_ENV"
       - run: pnpm build
       # Every library's icon at its slot size, no server needed.
-      - run: pnpm verify:icon-fit
+      - if: matrix.output == 'verify-icon-slots'
+        run: pnpm verify:icon-fit
       - name: Serve the built site
         run: |
           node scripts/serve-prod.mjs --port 3010 > serve.log 2>&1 &
           curl -sf -o /dev/null --retry 30 --retry-connrefused --retry-delay 1 "$BASE_URL/lab"
-      - run: pnpm verify:icons
-      - run: pnpm verify:motion
-      - run: pnpm verify:components
-      - run: pnpm verify:panels
-      - run: pnpm verify:sidebar
-      - run: pnpm verify:choices
-      - if: failure()
+      - run: ${{ matrix.run }}
+      # Also when it ran out of time.
+      - if: failure() || cancelled()
         uses: actions/upload-artifact@v4
         with:
-          name: verify-output
+          name: ${{ matrix.output }}
           path: |
-            dist/verify-icon-slots
-            dist/verify-motion
-            dist/verify-components
-            dist/verify-panels
-            dist/verify-sidebar
-            dist/verify-choices
+            dist/${{ matrix.output }}
             serve.log
           if-no-files-found: ignore

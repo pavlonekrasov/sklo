@@ -579,9 +579,18 @@ async function checkOneGlass(name, page) {
       .material-bench__grid { background: var(--behind) !important }`,
   });
   const trigger = page.locator(".component-workbench__frame .sklo-menu__trigger");
+  const isRead = (more) => page.waitForFunction((n) => {
+    const { readings, reading } = window.__skloEngine.stats().page;
+    return readings >= n && !reading;
+  }, more);
   const compare = async (behind) => {
-    await page.evaluate((value) => document.documentElement.style.setProperty("--behind", value), behind);
-    await page.waitForTimeout(500);
+    await isRead(0);
+    const before = await page.evaluate((value) => {
+      document.documentElement.style.setProperty("--behind", value);
+      return window.__skloEngine.stats().page.readings;
+    }, behind);
+    // A busy browser takes over a second for it.
+    await isRead(before + 1);
     await trigger.click();
     await page.waitForTimeout(1200);
     await page.mouse.move(2, 2);

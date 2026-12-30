@@ -1,6 +1,7 @@
 /**
  * For `addInitScript`. Lets a page run frame by frame: `window.hold()` stops its clock, `window.step(frames)`
- * moves it on by 60ths of a second, and `window.release()` lets it run again.
+ * moves it on by 60ths of a second, and `window.release()` lets it run again. What happens while it stands still
+ * happens at the time it shows, so a throw is as fast on a slow machine as on any other.
  */
 export const clock = () => {
   const real = window.requestAnimationFrame.bind(window);
@@ -10,6 +11,16 @@ export const clock = () => {
   let id = OURS;
   let held = false;
   let now = 0;
+  const { get: happened } = Object.getOwnPropertyDescriptor(Event.prototype, "timeStamp");
+  const times = new WeakMap();
+  Object.defineProperty(Event.prototype, "timeStamp", {
+    configurable: true,
+    enumerable: true,
+    get() {
+      if (!times.has(this)) times.set(this, held ? now : happened.call(this));
+      return times.get(this);
+    },
+  });
   window.requestAnimationFrame = (callback) => {
     if (!held) return real(callback);
     waiting.set(++id, callback);

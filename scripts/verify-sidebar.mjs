@@ -183,8 +183,11 @@ async function leaves(engine, browser) {
   await page.waitForTimeout(200);
   check(engine, "Opened and closed four times in a row, there is one entry", (await marked()) && (await length()) - before === 1, `${(await length()) - before}`);
 
+  // From in the page, as the sidebar may be gone before a second step from here gets there.
+  await page.locator(row("Archive")).evaluate((link) =>
+    link.addEventListener("click", () => setTimeout(() => document.querySelector("#nav").click()), { once: true }),
+  );
   await page.locator(row("Archive")).click();
-  await page.locator("#nav").evaluate((button) => button.click());
   await page.waitForURL(/page=archive/);
   const words = (await log(page)).slice(-3);
   check(engine, "The page that was chosen comes once it is out of sight, though its button was pressed again", words.join() === "nav false,nav closed,go /lab/panels?page=archive replace", words.join());

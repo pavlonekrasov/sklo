@@ -360,6 +360,23 @@ async function stepper(engine, browser) {
   await close();
 }
 
+/** Whether the mark of the page dots gets to `x` and stays there, however few frames a busy browser draws. */
+const arrives = (page, x) =>
+  page.evaluate(
+    async ([x, most]) => {
+      const mark = document.querySelector("#pages .sklo-pages__mark");
+      const until = performance.now() + most;
+      let there = 0;
+      while (there < 10 && performance.now() < until) {
+        await new Promise(requestAnimationFrame);
+        const { left, width } = mark.getBoundingClientRect();
+        there = Math.abs(left + width / 2 - x) < 0.6 && width > 7 ? there + 1 : 0;
+      }
+      return there === 10;
+    },
+    [x, 30_000 * slow],
+  );
+
 async function pages(engine, browser) {
   for (const dir of ["ltr", "rtl"]) {
     const { page, errors, close } = await open(browser, `dir=${dir}`);
@@ -367,14 +384,9 @@ async function pages(engine, browser) {
     const box = await page.locator("#pages .sklo-pages__row").boundingBox();
     const dot = (i) => (dir === "rtl" ? box.x + box.width - 8 - 16 * i : box.x + 8 + 16 * i);
     const y = box.y + box.height / 2;
-    const mark = () => page.evaluate(() => {
-      const [at, row] = [".sklo-pages__mark", ".sklo-pages__row"].map((q) => document.querySelector(`#pages ${q}`).getBoundingClientRect());
-      return at.left + at.width / 2 - row.left;
-    });
     await page.mouse.click(dot(4), y);
     const clicked = await now();
-    await page.waitForTimeout(700 * slow);
-    const on = Math.abs((await mark()) + box.x - dot(4)) < 0.6;
+    const on = await arrives(page, dot(4));
     await touch(page, "pointerdown", dot(0), y);
     await touch(page, "pointerup", dot(0), y);
     const tapped = await now();
@@ -603,16 +615,13 @@ async function settings(engine, browser) {
     read.destructive = await ratio(`${MENU} [role=menuitem] >> nth=2`);
     await page.keyboard.press("Escape");
     done.context = await gone(page, MENU);
-    await page.locator("#amount button").nth(1).click();
+    // Not with the mouse: a busy browser may hold it down for so long that the number goes on by itself.
+    await page.locator("#amount button").nth(1).evaluate((button) => button.click());
     done.stepper = (await page.locator("#number").textContent()) === "4";
     await page.locator("#pages").focus();
     await page.keyboard.press("End");
-    await page.waitForTimeout(700 * slow);
-    done.pages = await page.evaluate(() => {
-      const mark = document.querySelector("#pages .sklo-pages__mark").getBoundingClientRect();
-      const row = document.querySelector("#pages .sklo-pages__row").getBoundingClientRect();
-      return Math.abs(row.right - 8 - (mark.left + mark.right) / 2) < 0.6 && mark.width > 7;
-    });
+    const row = await page.locator("#pages .sklo-pages__row").boundingBox();
+    done.pages = await arrives(page, row.x + row.width - 8);
     // On a button there is only so much frost: enough for a page whose text has the ink of what is under it.
     // Safari has no forced colors: there it is frost like any other.
     const isBare = name.startsWith("no WebGL2") || (engine === "webkit" && name.startsWith("forced colors"));
