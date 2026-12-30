@@ -142,3 +142,42 @@ test("what opens as a menu closes knows where the focus is going", async () => {
   document.activeElement = body;
   assert.equal(focusedNow(), null, "it has arrived, and gone elsewhere since");
 });
+
+test("Shift+Tab goes back from the button that was pressed, not to it again", async () => {
+  const { loopTab } = await import("../src/components/overlays.ts");
+  globalThis.Node = { DOCUMENT_POSITION_PRECEDING: 2, DOCUMENT_POSITION_FOLLOWING: 4 };
+  let at = 0;
+  /** As much of an element as Tab needs. Its place in the document is when it was made. */
+  const element = (name, ...children) => {
+    const made = Object.assign(new Box(name, ...children), {
+      place: at++,
+      tabIndex: 0,
+      matches: () => false,
+      getClientRects: () => [{}],
+      focus: () => (document.activeElement = made),
+      compareDocumentPosition: (other) => (other.place < made.place ? 2 : 4),
+    });
+    return made;
+  };
+  const close = element("close");
+  const label = element("the label of Done");
+  const done = element("done", label);
+  const last = element("last");
+  const panel = Object.assign(new Box("panel", close, done, last), { querySelectorAll: () => [close, done, last] });
+  body.append(panel);
+  globalThis.document = { body, activeElement: null };
+  const release = openOverlay({ holds: (node) => panel.contains(node), dismiss() {}, root: panel });
+  const tab = (from, shiftKey) => {
+    document.activeElement = from;
+    let isOurs = false;
+    loopTab({ key: "Tab", shiftKey, preventDefault: () => (isOurs = true) }, panel);
+    return [isOurs, document.activeElement.name];
+  };
+  press(label);
+  // Safari leaves the focus on the panel, and WebKit on Linux puts it on the button. From there it would go to the button again.
+  assert.deepEqual(tab(panel, true), [true, "close"]);
+  assert.deepEqual(tab(done, true), [true, "close"]);
+  assert.deepEqual(tab(done, false), [false, "done"], "on from there every browser finds the next one");
+  assert.deepEqual(tab(last, true), [false, "last"], "and back from where nothing was pressed");
+  release();
+});

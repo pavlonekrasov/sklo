@@ -134,8 +134,9 @@ export function loopTab(event: { key: string; shiftKey: boolean; preventDefault(
   const from = at === panel && panel.contains(pressed) ? pressed : at;
   const side = event.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
   const ahead = stops.filter((stop) => !stop.contains(from) && from && from.compareDocumentPosition(stop) & side);
-  // The browser finds the next one, except back from a press in WebKit, where it would be the button that was pressed.
-  if (ahead.length > 0 && !(event.shiftKey && at === panel)) return;
+  // The browser finds the next one, except back from a press in WebKit, where it would be the button that was pressed,
+  // even if that has the focus.
+  if (ahead.length > 0 && !(event.shiftKey && (at === panel || at?.contains(pressed)))) return;
   event.preventDefault();
   const last = (some: HTMLElement[]) => some[some.length - 1];
   ((event.shiftKey ? (last(ahead) ?? last(stops)) : stops[0]) ?? panel).focus();
