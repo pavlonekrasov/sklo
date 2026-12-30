@@ -1,7 +1,7 @@
 {
   "name": "sklo",
   "version": "3.0.0",
-  "description": "Apple's Liquid Glass for the web: single-context WebGL2 React components that refract and light whatever is behind them.",
+  "description": "Zero-dependency Apple Liquid Glass for the web: single-context WebGL2 engine, pure math core, and 18 React controls that refract and light whatever sits behind them.",
   "license": "MIT",
   "author": "Pavlo Nekrasov",
   "publishConfig": {

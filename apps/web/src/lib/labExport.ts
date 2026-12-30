@@ -279,7 +279,7 @@ export function generateLabPrompt(c: TunedGlass, scope: ExportScope = "material"
 
 ## 2. Install
 
-- Add \`${PACKAGE_NAME}\` with the project's package manager. It only needs React 18+ (no animation library, no provider, no wrapper and no \`<head>\` script).
+- Add \`${PACKAGE_NAME}\` with the project's package manager. It has zero runtime dependencies (React 18+ for the prebuilt components, or \`${PACKAGE_NAME}/engine\` and \`${PACKAGE_NAME}/core\` in any framework; no animation library, no provider, no wrapper and no \`<head>\` script).
 - Import \`${PACKAGE_NAME}/styles.css\` once, in the root layout or entry module. Never copy or rewrite its CSS.
 - The glass components are client components. In the Next.js App Router, put them in a file that starts with \`"use client"\`.
 

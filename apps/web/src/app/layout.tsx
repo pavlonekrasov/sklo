@@ -50,7 +50,7 @@ export const metadata: Metadata = {
     template: "%s — sklo",
   },
   description:
-    "Apple's Liquid Glass material engine for the web. React controls that refract and light what sits behind them in every major browser, and a Material Lab to tune them in.",
+    "Zero-dependency Apple Liquid Glass engine for the web. 18 React controls with a framework-agnostic WebGL2 engine underneath, working across every major browser, plus a Material Lab.",
   keywords: [
     "sklo",
     "liquid glass",
@@ -92,7 +92,7 @@ const SOFTWARE_JSON_LD = {
   name: "sklo",
   version: PACKAGE_VERSION,
   description:
-    "Apple's Liquid Glass material engine for the web: React controls that refract and light whatever is behind them across Chrome, Safari, iOS, and Firefox.",
+    "Zero-dependency Apple Liquid Glass engine for the web: 18 React controls and a framework-agnostic WebGL2 engine that refract and light whatever is behind them across Chrome, Safari, iOS, and Firefox.",
   url: SITE_URL,
   codeRepository: GITHUB_URL,
   sameAs: [GITHUB_URL, NPM_URL],

@@ -19,7 +19,7 @@ Machine-readable docs live at `https://sklo.pavlonekrasov.com/llms.txt` (index),
 
 ## Setup
 
-Requires React 18+ and nothing else: no animation library, no provider, no wrapper, no `<head>` script.
+Zero runtime dependencies: no animation library, no provider, no wrapper, and no `<head>` script. The prebuilt components use React 18+, while `sklo/engine` and `sklo/core` have no framework dependency and can be adapted to any framework or plain DOM.
 
 ```bash
 npm install sklo
@@ -163,7 +163,9 @@ Opt in on iPhones and iPads with `acquireProMotion120Hz()`, which returns a clea
 useEffect(() => acquireProMotion120Hz(), []);
 ```
 
-## Pure Math Entrypoint
+## Framework-Agnostic Engine & Pure Core
+
+`sklo/engine` exposes `GlassEngine` and the seven layer controllers (`ButtonLayer`, `TabBarLayer`, `MenuLayer`, `PanelLayer`, `SearchLayer`, `SliderLayer`, `SwitchLayer`) with zero React or framework dependencies, so the glass engine can be wired into Vue, Svelte, Solid, Web Components, or plain DOM.
 
 `sklo/core` has zero React or DOM dependencies, so it runs in Node, workers, and Server Components:
 
