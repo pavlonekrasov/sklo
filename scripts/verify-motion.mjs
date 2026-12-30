@@ -1581,7 +1581,7 @@ for (const name of names) {
   const run = (control) =>
     control(name, browser).catch((error) => check(name, `${control.name}: runs to the end`, false, error.message.split("\n")[0]));
   // All at once they take each other's frames, and some of them time what they see.
-  await sideBySide([tabs, edges, menu, menuUnderMouse, menuMark, menuLabel, oneOutline, neighbours, flatLabel, calmMenu, atRest, closing, closingOverCanvas, sections, menuIcons, plates, slider, toggle], run);
+  await sideBySide(browser, [tabs, edges, menu, menuUnderMouse, menuMark, menuLabel, oneOutline, neighbours, flatLabel, calmMenu, atRest, closing, closingOverCanvas, sections, menuIcons, plates, slider, toggle], run);
   // Not beside any: here the time counts most, and Firefox has enough to do.
   await run(leaving);
   await run(tabKey);

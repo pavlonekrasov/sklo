@@ -51,13 +51,14 @@ async function opens(engine, browser) {
   check(engine, "Opened from the keyboard, the focus is on the page that people are on", state.focus === "Notes,page", state.focus);
   check(engine, "It is as tall as the window, under its button", state.place === "12,8,16", state.place);
 
-  // Safari's Tab leaves out links, unless people ask for them in its settings.
+  // Safari's Tab leaves out links, unless people ask for them in its settings. WebKit on Linux stops at them.
+  const next = engine === "webkit" && process.platform !== "linux" ? "Empty bin" : "Notes";
   const at = [];
   for (const key of ["ArrowDown", "End", "ArrowDown", "ArrowUp", "Home", "Shift+Tab", "Shift+Tab", "Tab", "Tab", "Tab"]) {
     await page.keyboard.press(key);
     at.push(await focused(page));
   }
-  check(engine, "Arrow keys go through the pages, and Tab goes around", at.join() === `Archive,Help,Notes,Help,Notes,nav-find,Help,nav-find,Cancel,${engine === "webkit" ? "Empty bin" : "Notes"}`, at.join());
+  check(engine, "Arrow keys go through the pages, and Tab goes around", at.join() === `Archive,Help,Notes,Help,Notes,nav-find,Help,nav-find,Cancel,${next}`, at.join());
 
   await page.mouse.move(340, 600);
   await page.mouse.wheel(0, 400);
@@ -241,7 +242,7 @@ async function readable(page) {
 }
 
 async function reads(engine, browser) {
-  await sideBySide(HARD_PAGES, async ([colorScheme, backdrop]) => {
+  await sideBySide(browser, HARD_PAGES, async ([colorScheme, backdrop]) => {
     const { page, close } = await open(browser, `backdrop=${backdrop}`, { colorScheme });
     await opened(page);
     // A plate under it is what a finger or a mouse would bring.
@@ -255,7 +256,7 @@ async function reads(engine, browser) {
 }
 
 async function narrow(engine, browser) {
-  await sideBySide(["ltr", "rtl"], async (dir) => {
+  await sideBySide(browser, ["ltr", "rtl"], async (dir) => {
     const { page, errors, close } = await open(browser, `long=1&dir=${dir}`, { viewport: PHONE });
     await opened(page);
     const state = await page.evaluate((q) => {
@@ -282,7 +283,7 @@ async function narrow(engine, browser) {
   });
 
   // Its button can be anywhere: the panel has most of the window all the same.
-  await sideBySide([["in the middle", "inset: 50% auto auto 12px", "12,16"], ["at the bottom", "inset: auto auto 12px 12px", "12,64"]], async ([where, css, expected]) => {
+  await sideBySide(browser, [["in the middle", "inset: 50% auto auto 12px", "12,16"], ["at the bottom", "inset: auto auto 12px 12px", "12,64"]], async ([where, css, expected]) => {
     const { page, close } = await open(browser, "", HAND);
     await page.evaluate((css) => (document.querySelector("#nav").style.cssText = `position: fixed; ${css}`), css);
     await idle(page);
@@ -305,7 +306,7 @@ async function narrow(engine, browser) {
     ["in the page's margin", "ltr", "36px", "left 36"],
     ["in the margin on the right", "ltr", "calc(100vw - 80px)", "right 36"],
   ];
-  await sideBySide(sides, async ([where, dir, left, expected]) => {
+  await sideBySide(browser, sides, async ([where, dir, left, expected]) => {
     const { page, close } = await open(browser, `dir=${dir}`, HAND);
     await page.evaluate((left) => (document.querySelector("#nav").style.cssText = `position: fixed; inset: 12px auto auto ${left}`), left);
     await idle(page);
@@ -322,7 +323,7 @@ async function narrow(engine, browser) {
 }
 
 async function settings(engine, browser) {
-  await sideBySide(settingCases(engine), async ([name, options, backdrop]) => {
+  await sideBySide(browser, settingCases(engine), async ([name, options, backdrop]) => {
     const { page, errors, close } = await open(browser, `backdrop=${backdrop}`, options);
     await page.locator("#nav").click();
     await rest(page, BAR);

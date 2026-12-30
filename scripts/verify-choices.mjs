@@ -523,7 +523,7 @@ async function tabs(engine, browser) {
 
 /** Every label can be read, whatever lies under the glass. */
 async function reads(engine, browser) {
-  await sideBySide(HARD_PAGES, async ([colorScheme, backdrop]) => {
+  await sideBySide(browser, HARD_PAGES, async ([colorScheme, backdrop]) => {
     const { page, close } = await open(browser, `backdrop=${backdrop}`, { colorScheme });
     await page.waitForTimeout(500 * slow);
     const found = {};
@@ -537,11 +537,16 @@ async function reads(engine, browser) {
     await look("option", `${LIST} [role=option]:nth-child(3) .sklo-menu__label, ${LIST} [role=option]:nth-of-type(2)`);
     await page.keyboard.press("Escape");
     await gone(page, LIST);
-    const [x, y] = await middle(page, "#card");
-    await page.mouse.click(x - 100, y + 40, { button: "right" });
-    await settled(page, MENU);
-    await look("item", `${MENU} [role=menuitem]`);
-    await look("destructive", `${MENU} [role=menuitem] >> nth=2`);
+    // Behind a menu that opens a little further on, the ribbon has other colours.
+    const card = await page.locator("#card").boundingBox();
+    for (const share of backdrop === "ribbon" ? [0.26, 0.16, 0.2, 0.86] : [0.26]) {
+      await page.mouse.click(card.x + card.width * share, card.y + card.height * 0.93, { button: "right" });
+      await settled(page, MENU);
+      await look(`item at ${share}`, `${MENU} [role=menuitem]`);
+      await look(`destructive at ${share}`, `${MENU} [role=menuitem] >> nth=2`);
+      await page.keyboard.press("Escape");
+      await gone(page, MENU);
+    }
     const weak = Object.entries(found).filter(([, ratio]) => ratio < 4.5);
     check(engine, `Every label reads over a ${backdrop} page in ${colorScheme} mode (contrast ≥ 4.5)`, weak.length === 0, JSON.stringify(weak.length ? Object.fromEntries(weak) : Math.min(...Object.values(found))));
     await close();
@@ -549,7 +554,7 @@ async function reads(engine, browser) {
 }
 
 async function narrow(engine, browser) {
-  await sideBySide(["ltr", "rtl"], async (dir) => {
+  await sideBySide(browser, ["ltr", "rtl"], async (dir) => {
     const { page, errors, close } = await open(browser, `long=1&dir=${dir}`, { viewport: PHONE });
     const fits = async (what) => {
       const { out, sideways } = await page.evaluate(() => {
@@ -596,7 +601,7 @@ async function narrow(engine, browser) {
 
 /** Every way to have no glass, or no motion: all of it still opens, closes, moves and can be read. */
 async function settings(engine, browser) {
-  await sideBySide(settingCases(engine), async ([name, options, backdrop]) => {
+  await sideBySide(browser, settingCases(engine), async ([name, options, backdrop]) => {
     const { page, errors, close } = await open(browser, `backdrop=${backdrop}`, options);
     const done = {};
     const read = {};

@@ -399,7 +399,7 @@ async function tabKey(engine, browser) {
     ["Popover", "/lab/components", "#popover", "#popover-panel", [["text=Done", "nested"], ["text=Done", "Offline", "Tab"]]],
     ["Alert", "/lab/components", "#ask", "[role=alertdialog]", [["text=Allow >> nth=-1", "Not now"], ["text=Allow >> nth=-1", "Not now", "Tab"]]],
   ];
-  await sideBySide(PANELS, async ([name, path, opener, panel, ways]) => {
+  await sideBySide(browser, PANELS, async ([name, path, opener, panel, ways]) => {
     const { page, errors, close } = await openBench(browser, path, opener);
     await page.locator(opener).click();
     await rest(page, panel);
@@ -420,7 +420,7 @@ async function tabKey(engine, browser) {
 
 /** Everything on it can be read, at both heights, and what lies on it sees it and not the page. */
 async function reads(engine, browser) {
-  await sideBySide(HARD_PAGES, async ([colorScheme, backdrop]) => {
+  await sideBySide(browser, HARD_PAGES, async ([colorScheme, backdrop]) => {
     const { page, close } = await open(browser, `backdrop=${backdrop}`, { ...HAND, colorScheme });
     const found = {};
     const look = async (name, selector) => (found[name] = (await contrastOf(page, page.locator(selector).first())).ratio);
@@ -461,7 +461,7 @@ async function reads(engine, browser) {
 }
 
 async function narrow(engine, browser) {
-  await sideBySide(["ltr", "rtl"], async (dir) => {
+  await sideBySide(browser, ["ltr", "rtl"], async (dir) => {
     const { page, errors, close } = await open(browser, `long=1&dir=${dir}`, { viewport: PHONE });
     await page.locator("#ask").click();
     await page.waitForSelector(`${ASK}[data-glass-mode="gl"]`);
@@ -504,7 +504,7 @@ async function narrow(engine, browser) {
 
 /** Without glass over every hard page, and with every setting. */
 async function settings(engine, browser) {
-  await sideBySide(settingCases(engine), async ([name, options, backdrop]) => {
+  await sideBySide(browser, settingCases(engine), async ([name, options, backdrop]) => {
     const { page, errors, close } = await open(browser, `backdrop=${backdrop}`, { ...HAND, ...options });
     const done = [];
     const found = [];

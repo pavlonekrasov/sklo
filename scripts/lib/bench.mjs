@@ -1,6 +1,6 @@
 // What the checks of the components have in common: a page with controls on it, whose clock they can stop.
 
-import { baseUrl, collectErrors } from "./browsers.mjs";
+import { baseUrl, collectErrors, pagesAtOnce } from "./browsers.mjs";
 import { clock } from "./clock.mjs";
 import { apart } from "./pixels.mjs";
 
@@ -175,11 +175,11 @@ export async function tapBeside(page, panel, [x, y]) {
   return seen;
 }
 
-/** Does `one` for every entry of `list`, three at a time: nothing in them is about time. */
-export async function sideBySide(list, one) {
+/** Does `one`, which opens a page, for every entry of `list`, as many at a time as `browser` can: nothing in them is about time. */
+export async function sideBySide(browser, list, one) {
   const left = [...list];
   await Promise.all(
-    Array.from({ length: 3 }, async () => {
+    Array.from({ length: pagesAtOnce(browser) }, async () => {
       while (left.length > 0) await one(left.shift());
     }),
   );

@@ -368,7 +368,7 @@ async function alert(engine, browser) {
 
 /** Everything open once, over pages that make it hard to read. */
 async function reads(engine, browser) {
-  await sideBySide(HARD_PAGES, async ([colorScheme, backdrop]) => {
+  await sideBySide(browser, HARD_PAGES, async ([colorScheme, backdrop]) => {
     const { page, close } = await open(browser, `backdrop=${backdrop}`, { colorScheme });
     const found = {};
     const look = async (name, selector) => {
@@ -400,7 +400,7 @@ async function reads(engine, browser) {
 
 /** Long texts on the narrowest phone, in both directions: all of it on the screen, nothing to scroll sideways. */
 async function narrow(engine, browser) {
-  await sideBySide(["ltr", "rtl"], async (dir) => {
+  await sideBySide(browser, ["ltr", "rtl"], async (dir) => {
     const { page, errors, close } = await open(browser, `long=1&dir=${dir}`, { viewport: PHONE });
     const spill = () =>
       page.evaluate(() => {
@@ -443,7 +443,7 @@ async function narrow(engine, browser) {
 
 /** Every way to have no glass, or no motion: all of it still opens, closes and can be read. */
 async function settings(engine, browser) {
-  await sideBySide(settingCases(engine), async ([name, options, backdrop]) => {
+  await sideBySide(browser, settingCases(engine), async ([name, options, backdrop]) => {
     const { page, errors, close } = await open(browser, `backdrop=${backdrop}`, options);
     // Without WebGL2 a bar has too little frost to be read over a page that goes against its own theme.
     if (!name.startsWith("no WebGL2")) {

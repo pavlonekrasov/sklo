@@ -14,15 +14,21 @@ export const FIREFOX_PREFS = {
   "layers.acceleration.disabled": false,
 };
 
-export const launchFirefox = (channel = process.env.FIREFOX_CHANNEL || undefined) => {
-  const headed = process.env.FIREFOX_HEADED === "1";
-  return firefox.launch({
+const FIREFOX_HEADED = process.env.FIREFOX_HEADED === "1";
+
+export const launchFirefox = (channel = process.env.FIREFOX_CHANNEL || undefined) =>
+  firefox.launch({
     channel: channel || undefined,
-    headless: !headed,
+    headless: !FIREFOX_HEADED,
     firefoxUserPrefs: FIREFOX_PREFS,
-    ...(headed ? { env: { ...process.env, LIBGL_ALWAYS_SOFTWARE: "1" } } : {}),
+    ...(FIREFOX_HEADED ? { env: { ...process.env, LIBGL_ALWAYS_SOFTWARE: "1" } } : {}),
   });
-};
+
+/**
+ * How many pages of `browser` can be open side by side. Firefox with windows opens all of them at the same place, and on
+ * X11 one that is covered by another gets no frames (`nsWindow::OnVisibilityNotifyEvent`).
+ */
+export const pagesAtOnce = (browser) => (FIREFOX_HEADED && browser.browserType().name() === "firefox" ? 1 : 3);
 
 /** WebKit outside Playwright's own browser folder: `WEBKIT_PATH`, or this repo's Windows machine. */
 export const webkitPath = [
