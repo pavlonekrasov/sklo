@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-const { getGitHubStars } = await import("../../../apps/web/src/lib/github.ts");
+const { getGitHubStars } = await import("../../apps/web/src/lib/github.ts");
 
 /** What the site makes of GitHub's `answer`, and how it asked. */
 async function ask(t, answer) {

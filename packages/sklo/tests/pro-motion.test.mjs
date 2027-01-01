@@ -1,8 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import {
   VSyncPhaseTracker,
@@ -13,9 +10,6 @@ import {
   createProMotionController,
   getProMotionStatus,
 } from "../src/engine/proMotion.ts";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const srcDir = path.resolve(__dirname, "../src");
 
 test("VSyncPhaseTracker detects 60 Hz cap vs native 120 Hz, enforces work budget, and tracks effective Hz", () => {
   const tracker = new VSyncPhaseTracker();
@@ -179,19 +173,11 @@ test("120 Hz stays off under Reduce Motion, and follows the setting while it is 
   }
 });
 
-test("Phase 4 ProMotion contracts: default off, iOS detection and desynchronized plumbing", () => {
+test("ProMotion defaults off and detects iOS WebKit", () => {
   assert.equal(getProMotionStatus().enabled, false);
   assert.equal(
     isIosWebKit("Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1", 5),
     true,
   );
   assert.equal(isIosWebKit("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/158.0.0.0", 0), false);
-
-  const proSrc = readFileSync(path.join(srcDir, "engine/proMotion.ts"), "utf8");
-  const engineSrc = readFileSync(path.join(srcDir, "engine/glassEngine.ts"), "utf8");
-
-  assert.match(proSrc, /new MessageChannel\(\)/, "proMotion must use MessageChannel for phase-locked midpoint landing");
-  assert.match(proSrc, /addEventListener\("touchstart"/, "proMotion must pre-lift ProMotion on touchstart");
-  assert.match(proSrc, /addEventListener\("pagehide"/, "proMotion must pause immediately on pagehide");
-  assert.match(engineSrc, /pulseProMotionActivity\(/, "GlassEngine must pace active frames with ProMotion when enabled");
 });

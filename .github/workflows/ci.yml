@@ -2,7 +2,7 @@ name: CI
 
 # Every branch gets CI, not only main: a push to any branch runs it, and so does every pull
 # request whatever its base, so stacked PRs show checks too. Guarded by
-# packages/sklo/tests/ci-contract.test.mjs (AGENTS.md, "CI on every branch").
+# scripts/tests/ci-contract.test.mjs (AGENTS.md, "CI on every branch").
 on:
   push:
     branches: ["**"]
@@ -35,6 +35,7 @@ jobs:
       - run: pnpm lint
       # The private docs UI isn't in the repo, so its export checks skip here.
       - run: pnpm test
+      - run: pnpm test:repo
       - run: pnpm publint
 
   # One job for each, side by side: without a GPU they take too long for one, and what fails in one of

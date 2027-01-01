@@ -5,7 +5,7 @@ import test from "node:test";
 // House style for reader-facing copy: no em dashes in prose. Two uses stay on purpose: the " — " separator in
 // page and document titles, and a bare "—" standing for "no default" in prop tables. Code comments are not copy.
 
-const root = new URL("../../../", import.meta.url);
+const root = new URL("../../", import.meta.url);
 const read = (rel) => readFileSync(new URL(rel, root), "utf8");
 
 function sourceFiles(rel) {

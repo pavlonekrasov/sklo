@@ -5,14 +5,14 @@ import test from "node:test";
 import { register } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
-import { allResolvedToDist, compileSnippetsAgainstDist, jsxParseErrors } from "./helpers/compile-snippets.mjs";
+import { allResolvedToDist, compileSnippetsAgainstDist, jsxParseErrors } from "../../packages/sklo/tests/helpers/compile-snippets.mjs";
 
 // The lab's Export dialog writes code and an agent prompt that people paste into their own projects. These checks
 // fail when either names a component, prop or optics key the library no longer has, quotes a stale limit, drops
 // tuned optics on round-trip, emits invalid TSX/JSX, or puts the controls beneath GlassScrollEdge.
 
 // labExport imports its sibling site modules extensionless, which the loader resolves as Next does.
-register(pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)), "helpers/web-src-loader.mjs")));
+register(pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)), "../lib/web-src-loader.mjs")));
 const {
   DEFAULT_TUNING,
   ELASTICITY_DEFAULTS,
@@ -22,14 +22,14 @@ const {
   generateLabCode,
   generateLabPrompt,
 } = await import(
-  "../../../apps/web/src/lib/labExport.ts"
+  "../../apps/web/src/lib/labExport.ts"
 );
-import { formatCssColor, GLASS_MOTION_PRESETS, GLASS_VARIANTS, resolveGlassConfig } from "../src/core/index.ts";
+import { formatCssColor, GLASS_MOTION_PRESETS, GLASS_VARIANTS, resolveGlassConfig } from "../../packages/sklo/src/core/index.ts";
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
-const pkg = JSON.parse(read("../package.json"));
-const presets = read("../src/core/presets.ts");
-const readme = read("../../../README.md");
+const pkg = JSON.parse(read("../../packages/sklo/package.json"));
+const presets = read("../../packages/sklo/src/core/presets.ts");
+const readme = read("../../README.md");
 
 function sourceFiles(dir) {
   return readdirSync(new URL(dir, import.meta.url), { withFileTypes: true }).flatMap((entry) =>
@@ -41,7 +41,7 @@ function sourceFiles(dir) {
   );
 }
 const exported = new Set(
-  [...sourceFiles("../src/").join("\n").matchAll(/^export (?:function|const|class|interface|type) (\w+)/gm)].map(
+  [...sourceFiles("../../packages/sklo/src/").join("\n").matchAll(/^export (?:function|const|class|interface|type) (\w+)/gm)].map(
     (m) => m[1],
   ),
 );
@@ -293,7 +293,7 @@ test("exported glass round-trips through resolveGlassConfig across every variant
 });
 
 test("the controls of the scene are pinned above GlassScrollEdge", () => {
-  const css = read("../src/styles/styles.css");
+  const css = read("../../packages/sklo/src/styles/styles.css");
   const start = css.indexOf(".sklo-scroll-edge {");
   assert.ok(start >= 0, ".sklo-scroll-edge rule not found in styles.css");
   const scrollEdgeRule = css.slice(start, css.indexOf("}", start));
@@ -309,7 +309,7 @@ test("the controls of the scene are pinned above GlassScrollEdge", () => {
 });
 
 test("generated TSX compiles cleanly under strict TypeScript and JSX leaks zero TS syntax", () => {
-  const pkgRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const pkgRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../packages/sklo");
   const virtualDir = path.join(pkgRoot, "__virtual_export_check__");
   const ambientPath = path.join(virtualDir, "css.d.ts");
   const virtualFiles = new Map([

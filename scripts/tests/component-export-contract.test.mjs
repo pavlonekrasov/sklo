@@ -4,18 +4,18 @@ import { register } from "node:module";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { allResolvedToDist, compileSnippetsAgainstDist, jsxParseErrors } from "./helpers/compile-snippets.mjs";
+import { allResolvedToDist, compileSnippetsAgainstDist, jsxParseErrors } from "../../packages/sklo/tests/helpers/compile-snippets.mjs";
 
 // The docs workbench (DialKit panel on every component page) exports code people paste into their own
 // projects. These checks fail when an exported snippet doesn't compile under strict TypeScript against the
 // built package and the icon library it imports, references an icon it never imports, or drops icons the
 // live preview shows. Icons come from the user's own library: exports use Phosphor, like the site.
 
-register(pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)), "helpers/web-src-loader.mjs")));
+register(pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)), "../lib/web-src-loader.mjs")));
 
 // The docs workbench (apps/web/src/components/docs/) is private and gitignored, so these checks skip in a
 // public checkout.
-const exportModule = new URL("../../../apps/web/src/components/docs/componentExport.ts", import.meta.url);
+const exportModule = new URL("../../apps/web/src/components/docs/componentExport.ts", import.meta.url);
 const hasDocsUi = existsSync(exportModule);
 const skipExport = hasDocsUi ? false : "private docs UI (apps/web/src/components/docs) not in this checkout";
 const { DEFAULT_COMPONENT_STATE, generateComponentCode, generateComponentPrompt } = hasDocsUi ? await import(exportModule.href) : {};
@@ -57,7 +57,7 @@ const ICON_IMPORT = /^import \{ ([\w, ]+) \} from "@phosphor-icons\/react";$/m;
 const imported = (code) => (code.match(ICON_IMPORT)?.[1] ?? "").split(", ").filter(Boolean);
 
 test("there is a page for every component the library has, and for nothing else", { skip: skipExport }, async () => {
-  const { default: library } = await import("../dist/index.cjs");
+  const { default: library } = await import("../../packages/sklo/dist/index.cjs");
   const components = Object.keys(library).filter((name) => /^Glass[A-Z]\w+$/.test(name));
   assert.deepEqual(COMPONENT_DOCS.map((spec) => spec.component).sort(), components.sort());
   for (const { slug, title } of COMPONENT_DOCS) assert.doesNotMatch(`${slug} ${title}`, /glass/i);
@@ -107,7 +107,7 @@ test("what a tab bar and a slider can do besides is in the code only once it is 
 });
 
 test("the tab bar page starts with the pill the library starts with, and copies any other one", { skip: skipExport }, async () => {
-  const { GLASS_VARIANTS } = await import("../src/core/presets.ts");
+  const { GLASS_VARIANTS } = await import("../../packages/sklo/src/core/presets.ts");
   const usual = GLASS_VARIANTS.regular.activePill;
   const base = DEFAULT_COMPONENT_STATE;
   assert.equal(base.activePill, usual);
@@ -115,7 +115,7 @@ test("the tab bar page starts with the pill the library starts with, and copies 
     const code = codeOf("tab-bar", { ...base, activePill });
     assert.equal(code.includes(`activePill="${activePill}"`), activePill !== usual, activePill);
   }
-  const page = readFileSync(new URL("../../../apps/web/src/lib/docsContent.ts", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../../apps/web/src/lib/docsContent.ts", import.meta.url), "utf8");
   assert.match(page, new RegExp(`prop: "activePill",[^}]*defaultValue: '"${usual}"'`));
   const bench = readFileSync(new URL("ComponentWorkbench.tsx", exportModule), "utf8");
   assert.match(bench, new RegExp(`"active pill": pick\\(\\{ "${usual}"`));

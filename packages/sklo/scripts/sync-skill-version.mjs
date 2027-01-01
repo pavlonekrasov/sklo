@@ -1,5 +1,5 @@
 // Gives the Agent Skill and the site the package's version. Run it after bumping packages/sklo/package.json
-// for a release (`pnpm skill:version` from the repo root); tests/skill-contract.test.mjs fails until all three match.
+// for a release (`pnpm skill:version` from the repo root); scripts/tests/skill-contract.test.mjs fails until all three match.
 import { readFileSync, writeFileSync } from "node:fs";
 
 const at = (path) => new URL(`../../../${path}`, import.meta.url);

@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
 
-const webSrc = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../apps/web/src");
+const webSrc = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../apps/web/src");
 const EXTENSIONS = [".ts", ".tsx", "/index.ts", "/index.tsx"];
 
 function withExtension(base) {

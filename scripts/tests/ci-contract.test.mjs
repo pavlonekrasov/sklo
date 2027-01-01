@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 
-const CI = new URL("../../../.github/workflows/ci.yml", import.meta.url);
+const CI = new URL("../../.github/workflows/ci.yml", import.meta.url);
 
 /** The `on:` block as { trigger: [its indented lines] }, for a workflow written in block style. */
 function triggers(yaml) {
@@ -46,7 +46,7 @@ test("CI runs on every pull request, whatever its base branch", () => {
 
 test("CI runs the unit gate and the browser icon gate", () => {
   const yaml = readFileSync(CI, "utf8");
-  for (const step of ["pnpm build:pkg", "pnpm typecheck", "pnpm lint", "pnpm test", "pnpm publint", "pnpm verify:icons", "pnpm verify:motion", "pnpm verify:components", "pnpm verify:panels", "pnpm verify:sidebar", "pnpm verify:choices"]) {
+  for (const step of ["pnpm build:pkg", "pnpm typecheck", "pnpm lint", "pnpm test", "pnpm test:repo", "pnpm publint", "pnpm verify:icons", "pnpm verify:motion", "pnpm verify:components", "pnpm verify:panels", "pnpm verify:sidebar", "pnpm verify:choices"]) {
     assert.ok(yaml.includes(`run: ${step}`), `missing step: ${step}`);
   }
 });

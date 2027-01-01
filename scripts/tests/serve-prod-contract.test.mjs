@@ -18,9 +18,9 @@ import {
   BROWSER_CACHE_CONTROL,
   edgeCacheControl,
   withEdgeCacheControl,
-} from "../../../scripts/lib/edge-cache-control.mjs";
+} from "../lib/edge-cache-control.mjs";
 
-const requireFromWeb = createRequire(new URL("../../../apps/web/package.json", import.meta.url));
+const requireFromWeb = createRequire(new URL("../../apps/web/package.json", import.meta.url));
 const { getCacheControlHeader } = requireFromWeb("next/dist/server/lib/cache-control.js");
 const ONE_YEAR = 31536000;
 
@@ -119,7 +119,7 @@ test("a build made while the site is served is what it serves next, instead of e
   const app = fakeApp();
   app.finishBuild("first");
   const port = await freePort();
-  const script = fileURLToPath(new URL("../../../scripts/serve-prod.mjs", import.meta.url));
+  const script = fileURLToPath(new URL("../serve-prod.mjs", import.meta.url));
   const server = spawn(process.execPath, [script, "--port", String(port), "--dir", app.dir], { stdio: "ignore" });
   const gone = new Promise((resolve) => server.once("exit", resolve));
   const served = () =>
