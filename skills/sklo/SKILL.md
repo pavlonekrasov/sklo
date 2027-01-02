@@ -1,7 +1,7 @@
 ---
 name: sklo
 description: This skill should be used when the user asks to "add liquid glass", "build Apple iOS 26 glass UI", "use sklo", "use liquid-glass-web", "create a glass tab bar", "add a glass button", "add a morphing glass menu", "add a glass switch, slider, segmented control or scroll edge", "add a glass toolbar, popover, alert or search field", "add a glass sheet, action sheet or sidebar", "add a glass select, context menu, stepper or page control", "move from liquid-glass-web 2 to 3", or mentions GlassTabBar, GlassSegmentedControl, GlassMenu, GlassButton, GlassSwitch, GlassSlider, GlassScrollEdge, GlassToolbar, GlassPopover, GlassAlert, GlassSearchField, GlassSheet, GlassActionSheet, GlassSidebar, GlassSelect, GlassContextMenu, GlassStepper, GlassPageControl, or Liquid Glass on the web.
-version: 3.0.0
+version: 3.0.1
 ---
 
 # sklo
