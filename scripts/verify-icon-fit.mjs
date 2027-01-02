@@ -1,19 +1,4 @@
-// Icons from any library fit their slot, in Chrome, WebKit and Firefox (plan § 2.4, revised I-0).
-//
-// Renders the BUILT package (dist/) with each library's home icon in every icon slot, as a user's app
-// would, puts the markup and dist/styles.css in a page, and measures each <svg>'s box:
-//
-//  Fit:       Lucide (width="24"), Tabler (width="24"), Phosphor (width="1em") and Heroicons (no size at
-//             all) draw at the slot's size ± 0.5 px: 17 tab, 20 tab in the icons bar, 15 segment,
-//             15/17/19 button sm/md/lg, 20 round button, 17 slider, 12 switch.
-//  Resize:    --sklo-icon-size: 22px on the component draws every library's icon at 22.
-//  Opt out:   --sklo-icon-size: auto gives Lucide and Tabler back their own 24 px.
-//  Override:  a class or an inline width on the icon still wins (the rule has zero specificity).
-//  Others:    an icon font keeps its own font size; a descriptor icon keeps its existing size.
-//
-// Needs `pnpm build:pkg`. No server.
-// Usage: node scripts/verify-icon-fit.mjs [chromium|webkit|firefox ...]
-
+// Browser checks for icon sizing across icon libraries in each slot.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -23,14 +8,12 @@ import { webkitPath } from "./lib/browsers.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const pkgDir = path.join(repo, "packages/sklo");
-// Everything resolves from the package, so dist/ and the icons share its one React.
 const require = createRequire(path.join(pkgDir, "package.json"));
 const { createElement: h } = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
 const sklo = require(path.join(pkgDir, "dist/index.cjs"));
 const css = readFileSync(path.join(pkgDir, "dist/styles.css"), "utf8");
 
-// Phosphor's CommonJS build doesn't load in Node (its package.json says "type": "module"), so it comes in as ESM.
 const phosphorDir = path.dirname(require.resolve("@phosphor-icons/react/package.json"));
 const { HouseIcon } = await import(pathToFileURL(path.join(phosphorDir, "dist/index.es.js")).href);
 
@@ -43,7 +26,6 @@ const LIBRARIES = {
 const OWN_SIZE = { lucide: 24, tabler: 24 };
 
 const noop = () => {};
-/** Every icon slot, holding `icon`, with the slot's default size. */
 const SLOTS = [
   ["tab", 17, (icon, style) => h(sklo.GlassTabBar, { items: [{ id: "a", label: "A", icon }], value: "a", onChange: noop, style })],
   ["tab-icons", 20, (icon, style) => h(sklo.GlassTabBar, { items: [{ id: "a", label: "A", icon }], value: "a", onChange: noop, size: "icons", style })],
@@ -56,7 +38,6 @@ const SLOTS = [
   ["switch", 12, (icon, style) => h(sklo.GlassSwitch, { checked: true, onCheckedChange: noop, "aria-label": "A", onIcon: icon, style })],
 ];
 
-/** [case id, expected px or null to only record, React element]. */
 const cases = [];
 for (const [lib, make] of Object.entries(LIBRARIES)) {
   for (const [slot, size, render] of SLOTS) {
@@ -115,7 +96,6 @@ for (const name of picked) {
     if (ok) pass++;
     else bad.push(`${id}: want ${want}, got ${b ? `${b.w.toFixed(2)}x${b.h.toFixed(2)}` : "no icon"}`);
   }
-  // The icon font keeps its own 23 px font size.
   const f = boxes.font;
   if (f && f.fontSize === "23px") pass++;
   else bad.push(`font: want font-size 23px, got ${f?.fontSize}`);

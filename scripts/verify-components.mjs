@@ -1,16 +1,4 @@
-// Toolbar, popover, search field and alert in real browsers. Every one is
-// interrupted as it moves, closed in every way there is, used from the keyboard, and looked at with every
-// accessibility setting. They are all on one public page, /lab/components, so CI can run this too.
-//
-//  Toolbar: one stop for Tab and arrows for the rest, one piece of glass for a group, a plate that glides.
-//  Popover: focus goes in, round and back; a menu inside closes first; it is gone when it has closed.
-//  Search: grows and shrinks without a jump, Escape clears before it cancels, Cancel is out of reach at rest.
-//  Alert: the page behind can't be used or scrolled and doesn't shift; it can the moment the alert closes.
-//  All: 320 px, right to left, long texts, contrast, Reduce Motion, Reduce Transparency, Increase Contrast,
-//       forced colors, no WebGL2, 0 fps at rest, and nothing left behind after 50 times open and closed.
-//
-// Usage: BASE_URL=http://127.0.0.1:3010 node scripts/verify-components.mjs [chrome-srgb chrome-p3 webkit firefox]
-
+// Browser checks for toolbar, popover, search field, and alert.
 import { createReport, engines } from "./lib/browsers.mjs";
 import { HARD_PAGES, PHONE, film, focused, gone, idle, landing, leap, log, isPoured, looks, openBench, rest, runParts, settingCases, sideBySide, slow, tapBeside } from "./lib/bench.mjs";
 import { contrastOf, weakOnGlass } from "./lib/contrast.mjs";
@@ -20,7 +8,6 @@ const names = process.argv.slice(2).length ? process.argv.slice(2) : ["chrome-sr
 const { check, finish } = createReport("verify-components");
 const open = (browser, query, options) => openBench(browser, "/lab/components", "#group", query, options);
 
-/** How bright `clip` is on each of `frames` frames. The GPU gets time to say what is under the glass on the first ones. */
 async function shine(page, clip, frames) {
   const seen = [];
   for (let i = 0; i < frames; i++) {
@@ -47,7 +34,6 @@ async function toolbar(engine, browser) {
     const stops = await page.locator("#toolbar").evaluate((bar) => [...bar.querySelectorAll("button")].filter((b) => b.tabIndex === 0).length);
     check(engine, `Toolbar: Tab stops at it once (${dir})`, stops === 1, `${stops}`);
 
-    // There is nothing before it on this page, and none of its buttons is somebody else's.
     await page.evaluate(() => {
       const [ahead, theirs] = [document.createElement("input"), document.createElement("button")];
       ahead.id = "ahead";
@@ -58,7 +44,6 @@ async function toolbar(engine, browser) {
     const wrong = [];
     for (const [name, clicks] of [["Bold", 1], ["Copy", 1], ["more", 2], ["View", 1], ["done", 1], ["theirs", 1]]) {
       const item = page.locator(`#toolbar :is(#${name}, [aria-label="${name}"]), #toolbar button:text-is("${name}")`).first();
-      // In the middle is its icon or its text. A second click closes the menu again.
       for (let i = 0; i < clicks; i++) await item.click();
       if (clicks > 1) await gone(page, ".sklo-menu__content");
       const way = [];
@@ -70,7 +55,6 @@ async function toolbar(engine, browser) {
     }
     check(engine, `Toolbar: after a click, Shift+Tab goes to what is before it, and Tab back and on (${dir})`, wrong.length === 0, wrong.join("; "));
 
-    // As the Cancel of a search field is until somebody types.
     await page.evaluate(() => (document.querySelector("#theirs").inert = true));
     await page.locator("#toolbar button").first().focus();
     const past = [];
@@ -90,7 +74,6 @@ async function toolbar(engine, browser) {
   }));
   check(engine, "Toolbar: a group is one piece of glass, with none on it", glass.canvases === 1 && glass.surfaces === 0, JSON.stringify(glass));
 
-  // From one button to the next and back halfway, frame by frame.
   const box = async (i) => page.locator("#group button").nth(i).boundingBox();
   const to = async (i) => {
     const { x, y, width, height } = await box(i);
@@ -155,7 +138,6 @@ async function popover(engine, browser) {
   check(engine, "Popover: a press beside it closes it", await gone(page, panel));
   await page.waitForTimeout(100);
 
-  // Five toggles, faster than it moves.
   const { x, y, width, height } = await page.locator("#popover").boundingBox();
   for (let i = 0; i < 5; i++) {
     await page.mouse.click(x + width / 2, y + height / 2);
@@ -165,7 +147,6 @@ async function popover(engine, browser) {
   const open5 = await page.locator("#popover").getAttribute("aria-expanded");
   check(engine, "Popover: five toggles in a third of a second end open", open5 === "true" && (await page.locator(".sklo-popover__content").count()) === 1, open5);
 
-  // What is on it can be used, and is what folds away.
   await page.locator(".sklo-popover__content .sklo-switch").click();
   await page.locator(".bench__field").fill("Final");
   await page.locator(".sklo-popover__content .sklo-button--prominent").click();
@@ -189,7 +170,6 @@ async function lands(engine, browser) {
   await close();
 }
 
-/** Glass whose ink turns does so in steps too small to see one by one. */
 async function turning(engine, browser) {
   const { page, close } = await open(browser, "backdrop=feed");
   await page.evaluate(() => window.hold());
@@ -201,7 +181,6 @@ async function turning(engine, browser) {
   const other = await open(browser, "backdrop=feed");
   await other.page.evaluate(() => window.hold());
   await other.page.locator("#delete").click();
-  // Between the title and the edge, over a dark picture.
   const glass = await shine(other.page, { x: 660, y: 385, width: 60, height: 14 }, 30);
   const highest = Math.max(...glass.slice(1));
   check(engine, "Alert: it comes up in the ink that it keeps", highest <= Math.max(glass[0], glass.at(-1)) + 6, glass.map(Math.round).join(" "));
@@ -259,7 +238,6 @@ async function alert(engine, browser) {
   const { page, errors, close } = await open(browser);
   const wide = () => page.evaluate(() => document.querySelector("#ask").getBoundingClientRect().left);
   const before = await wide();
-  // From the keyboard: Safari gives a button that is clicked no focus that could come back.
   await page.locator("#ask").press("Enter");
   await page.waitForSelector("[role=alertdialog]");
   await page.waitForTimeout(500 * slow);
@@ -298,7 +276,6 @@ async function alert(engine, browser) {
   await page.waitForSelector("[role=menuitem]");
   await page.waitForTimeout(100);
   await page.keyboard.press("Tab");
-  // The toolbar its button is in is one stop, so what comes next is outside.
   const on = await focused(page);
   check(engine, "Menu: Tab closes it and goes on from its button", (await gone(page, "[role=menu]")) && on === "popover", on);
 
@@ -315,7 +292,6 @@ async function alert(engine, browser) {
   await page.keyboard.press("Enter");
   await gone(page, "[role=alertdialog]");
 
-  // A menu that asks before it deletes: the focus goes back to the menu's button.
   await page.locator("#more").focus();
   await page.keyboard.press("Enter");
   await page.waitForSelector("[role=menuitem]");
@@ -329,7 +305,6 @@ async function alert(engine, browser) {
   await page.waitForTimeout(80);
   check(engine, "Alert: from a menu, the focus goes back to its button", (await focused(page)) === "more", await focused(page));
 
-  // Turned around every few frames.
   await page.evaluate(() => window.hold());
   const read = () => {
     const panel = document.querySelector("[role=alertdialog]");
@@ -350,7 +325,6 @@ async function alert(engine, browser) {
   const scales = seen.filter((s) => s.opacity > 0.1 && s.scale).map((s) => s.scale);
   check(engine, "Alert: turned around five times on its way, it never jumps", leap(seen.map((s) => s.opacity)) < 0.25 && leap(scales) < 0.07, JSON.stringify({ opacity: leap(seen.map((s) => s.opacity)).toFixed(2), scale: leap(scales).toFixed(3) }));
   check(engine, "Alert: the page can be used as soon as it begins to go", usable && (await page.locator("[role=alertdialog]").count()) === 0);
-  // On layers of their own while they move, or the whole window is painted again in every frame.
   const layers = () => page.evaluate(() => [".sklo-overlay__dimmer", "[role=alertdialog]"].map((q) => getComputedStyle(document.querySelector(q)).willChange).join(" / "));
   await page.locator("#ask").evaluate((b) => b.click());
   await film(page, 5, read);
@@ -366,7 +340,6 @@ async function alert(engine, browser) {
   await close();
 }
 
-/** Everything open once, over pages that make it hard to read. */
 async function reads(engine, browser) {
   await sideBySide(browser, HARD_PAGES, async ([colorScheme, backdrop]) => {
     const { page, close } = await open(browser, `backdrop=${backdrop}`, { colorScheme });
@@ -398,7 +371,6 @@ async function reads(engine, browser) {
   });
 }
 
-/** Long texts on the narrowest phone, in both directions: all of it on the screen, nothing to scroll sideways. */
 async function narrow(engine, browser) {
   await sideBySide(browser, ["ltr", "rtl"], async (dir) => {
     const { page, errors, close } = await open(browser, `long=1&dir=${dir}`, { viewport: PHONE });
@@ -441,11 +413,9 @@ async function narrow(engine, browser) {
   });
 }
 
-/** Every way to have no glass, or no motion: all of it still opens, closes and can be read. */
 async function settings(engine, browser) {
   await sideBySide(browser, settingCases(engine), async ([name, options, backdrop]) => {
     const { page, errors, close } = await open(browser, `backdrop=${backdrop}`, options);
-    // Without WebGL2 a bar has too little frost to be read over a page that goes against its own theme.
     if (!name.startsWith("no WebGL2")) {
       const bars = {};
       for (const part of ["#group button", "#search"]) bars[part] = (await contrastOf(page, page.locator(part).first())).ratio;
@@ -485,7 +455,6 @@ async function settings(engine, browser) {
     await close();
   });
 
-  // With Reduce Motion nothing changes its size.
   const { page, close } = await open(browser, "", { reducedMotion: "reduce" });
   await page.evaluate(() => window.hold());
   await page.locator("#ask").evaluate((b) => b.click());
@@ -499,7 +468,6 @@ async function leaks(engine, browser) {
   const counted = () => page.evaluate(() => ({ nodes: document.querySelectorAll("*").length, layers: window.__skloEngine.stats().layers }));
   await idle(page);
   const before = await counted();
-  // On a clock of its own, so that 50 times take a second or two.
   await page.evaluate(async () => {
     await window.hold();
     const click = (selector) => document.querySelector(selector).click();

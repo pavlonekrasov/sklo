@@ -107,7 +107,6 @@ test("the examples pin their controls above GlassScrollEdge", () => {
 });
 
 test("what the examples center gets the width it needs", () => {
-  // From the middle on there is only half a window, which cuts off the labels of a bar on a phone.
   for (const text of [skill, read("../../README.md")]) {
     for (const [style] of text.matchAll(/\{[^{}]*left: "50%"[^{}]*\}/g)) assert.match(style, /width: "max-content"/);
   }

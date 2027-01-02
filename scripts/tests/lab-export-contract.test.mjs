@@ -7,11 +7,6 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
 import { allResolvedToDist, compileSnippetsAgainstDist, jsxParseErrors } from "../../packages/sklo/tests/helpers/compile-snippets.mjs";
 
-// The lab's Export dialog writes code and an agent prompt that people paste into their own projects. These checks
-// fail when either names a component, prop or optics key the library no longer has, quotes a stale limit, drops
-// tuned optics on round-trip, emits invalid TSX/JSX, or puts the controls beneath GlassScrollEdge.
-
-// labExport imports its sibling site modules extensionless, which the loader resolves as Next does.
 register(pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)), "../lib/web-src-loader.mjs")));
 const {
   DEFAULT_TUNING,
@@ -53,7 +48,6 @@ function interfaceKeys(name) {
 }
 
 const defaults = DEFAULT_TUNING;
-// Everything the lab can tune moved off its default, so every line is written.
 const tuned = {
   variant: "clear",
   tintColor: "oklch(0.4 0.1 250)",
@@ -76,7 +70,6 @@ for (const config of [defaults, tuned]) {
   }
 }
 
-/** Keys of the `glass` object and of its `optics` block, as written in an output. */
 function glassKeys(text) {
   const block = text.match(/const glass(?:: GlassMaterialProps)? = \{\n([\s\S]*?)\n\};/)?.[1];
   assert.ok(block, "no `const glass = { ... };` block");
@@ -178,10 +171,8 @@ test("the prompt quotes the real package and skill source", () => {
   assert.ok(readme.includes(`npx skills add ${SKILL_SOURCE}`), "the README installs the skill from another source");
 });
 
-/** The lab right after choosing a variant. */
 const presetLabConfig = (variant) => ({ ...defaults, variant, ...VARIANT_DEFAULTS[variant] });
 
-/** Parses `const glass = { ... };` via the TypeScript AST into a plain JS object without eval. */
 function parseGlassLiteral(text, label) {
   const m = text.match(/const glass(?:: GlassMaterialProps)? = (\{[\s\S]*?\n\});/);
   assert.ok(m, `${label}: missing const glass declaration`);
@@ -211,7 +202,6 @@ function parseGlassLiteral(text, label) {
   return evalNode(decl.initializer);
 }
 
-/** Resolves a lab config the way MaterialLab gives it to its controls. */
 function resolveAsLab(c) {
   return resolveGlassConfig({
     variant: c.variant,
@@ -327,7 +317,6 @@ test("generated TSX compiles cleanly under strict TypeScript and JSX leaks zero 
       virtualFiles.set(file, generateLabCode(cfg, "tsx", scope));
       tsxEntries.push(file);
 
-      // Verify JSX parses cleanly with zero TypeScript-only syntax nodes.
       const jsxCode = generateLabCode(cfg, "jsx", scope);
       const sf = ts.createSourceFile(`${cfgName}-${scope}.jsx`, jsxCode, ts.ScriptTarget.ES2022, true, ts.ScriptKind.JSX);
       assert.equal(
@@ -428,7 +417,6 @@ test("the prompt names deliberate off-default material choices", () => {
   assert.match(prompt, /frost is set to 0/i);
   assert.match(prompt, /dispersion is set to 0/i);
 
-  // High frost should also be articulated so agents don't dial it back.
   const frosted = { ...defaults, frost: 32 };
   assert.match(generateLabPrompt(frosted, "material"), /32\.0 px/);
 });
@@ -443,10 +431,8 @@ test("the export is the material alone unless the scene is asked for", () => {
 });
 
 test("the motion feel is written only when it is not the default, and the prompt names it", () => {
-  // The default feel should not emit a redundant motion block
   assert.doesNotMatch(generateLabCode(defaults, "tsx", "material"), /\bmotion:/);
 
-  // An untouched smooth preset writes only preset: "smooth"
   const smooth = { ...defaults, motionPreset: "smooth", elasticity: ELASTICITY_DEFAULTS.smooth };
   assert.match(generateLabCode(smooth, "tsx", "material"), /motion:\s*\{\s*preset:\s*"smooth",\s*\}/);
   assert.match(generateLabPrompt(smooth, "material"), /smooth/i);
@@ -456,8 +442,6 @@ test("the motion feel is written only when it is not the default, and the prompt
   assert.match(prompt, /elasticity is set to 0/i);
 });
 
-// Icons come from the user's own library. The scene export shows the lab's four tabs and its round button
-// as the lab has them, from Phosphor.
 test("the scene export shows the lab's icons from Phosphor", () => {
   const code = generateLabCode(defaults, "tsx", "scene");
   assert.match(code, /^import \{ CopyIcon, HeartIcon, HouseIcon, MagnifyingGlassIcon, StackIcon \} from "@phosphor-icons\/react";$/m);

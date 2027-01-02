@@ -1,4 +1,3 @@
-/** How bright `clip` of the page is on average, 0..255. */
 export async function brightness(page, clip) {
   const png = (await page.screenshot({ clip })).toString("base64");
   return page.evaluate(async (png) => {
@@ -15,10 +14,6 @@ export async function brightness(page, clip) {
   }, png);
 }
 
-/**
- * The largest difference between two screenshots of the same place, 0..255, over squares of `size` px. Text that
- * is a little softer in one is none, and neither is what lies a pixel higher or lower: browsers round differently.
- */
 export async function apart(page, one, other, size = 10) {
   const pngs = [one, other].map((png) => png.toString("base64"));
   return page.evaluate(

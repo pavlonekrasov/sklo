@@ -1,9 +1,3 @@
-// How well what is on the glass can be read, measured from pictures of the page.
-
-/**
- * The contrast of each of `parts` against the middle colour of what it stands on. Runs in the page. With a picture that
- * is `bare` of the text, that is what is under its letters, and otherwise what is `around` it.
- */
 const ratios = async ({ png, bare, parts }) => {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -22,7 +16,6 @@ const ratios = async ({ png, bare, parts }) => {
   const linear = (v) => (v <= 10 ? v / 3294.6 : ((v / 255 + 0.055) / 1.055) ** 2.4);
   const luminance = ([r, g, b]) => 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
 
-  /** The pixels that the letters cover. None if they can't be told from what they stand on. */
   const letters = () => {
     const by = (i) => Math.max(...[0, 1, 2].map((c) => Math.abs(data[i + c] - ground[i + c])));
     let most = 0;
@@ -54,7 +47,6 @@ const ratios = async ({ png, bare, parts }) => {
 
 const shoot = async (page, options) => (await page.screenshot({ scale: "css", ...options })).toString("base64");
 
-/** The colour of the text of `el`, the ink of the glass under it, and as much of its box as is in sight. */
 const look = (el) => {
   const inSight = () => {
     let { left, top, right, bottom } = el.getBoundingClientRect();
@@ -63,7 +55,6 @@ const look = (el) => {
       const room = up.getBoundingClientRect();
       [left, top, right, bottom] = [Math.max(left, room.left), Math.max(top, room.top), Math.min(right, room.right), Math.min(bottom, room.bottom)];
     }
-    // Every pixel that it touches.
     return [Math.floor(Math.max(left, 0)), Math.floor(Math.max(top, 0)), Math.ceil(Math.min(right, innerWidth)), Math.ceil(Math.min(bottom, innerHeight))];
   };
   let box = inSight();
@@ -76,7 +67,6 @@ const look = (el) => {
   return { box, color, opacity: Number(placeholder?.opacity ?? 1) || 1, fg: el.closest("[data-fg]")?.dataset.fg };
 };
 
-/** Takes the text away and leaves everything else, or brings it back. */
 const hide = (el, isHidden) => {
   for (const [name, value] of [["-webkit-text-fill-color", "transparent"], ["text-shadow", "none"]]) {
     if (isHidden) el.style.setProperty(name, value, "important");
@@ -85,13 +75,8 @@ const hide = (el, isHidden) => {
   return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 };
 
-/** How far two readings may be apart and still be the same. */
 const SAME = 3;
 
-/**
- * The contrast of the text of `part` against the middle colour under its letters, both as they are on the screen. The glass
- * turns its ink when it hears about the page behind it, so this looks until it sees the same thing twice.
- */
 export async function contrastOf(page, part) {
   let last = null;
   for (let i = 0; i < 25; i++) {
@@ -114,7 +99,6 @@ export async function contrastOf(page, part) {
   return last ?? { ratio: 0, text: [], under: [] };
 }
 
-/** Every label and icon in sight on a pane, but not what is disabled, with its contrast against what is around it. */
 async function readOnGlass(page) {
   const parts = await page.evaluate(() => {
     const found = [];
@@ -149,10 +133,8 @@ async function readOnGlass(page) {
   return parts.map(({ kind, name }, i) => ({ kind, name, ...read[i] }));
 }
 
-/** The least that a label and an icon may have. */
 const LEAST = { label: 4.5, placeholder: 4.5, icon: 3 };
 
-/** How many of them there are, and those that can't be read. */
 export async function weakOnGlass(page) {
   const all = await readOnGlass(page);
   const weak = all.filter(({ kind, ratio }) => !(ratio >= LEAST[kind]));

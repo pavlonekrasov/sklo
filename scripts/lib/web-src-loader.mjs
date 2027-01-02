@@ -1,6 +1,3 @@
-// Node module hooks that let package tests import apps/web source as is: the `@/` alias, extensionless
-// relative imports, and .ts/.tsx files (transpiled with TypeScript, JSX → react-jsx). Test-only; the site
-// itself is still built by Next.
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";

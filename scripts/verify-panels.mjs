@@ -1,13 +1,4 @@
-// Sheet and action sheet in real browsers, on the public page /lab/panels. They are pulled, thrown,
-// caught again and turned around as they move, used from the keyboard, and looked at with every accessibility
-// setting.
-//
-//  Sheet: goes with the finger, on to where it is thrown, and back if its owner keeps it; what is on it scrolls
-//         only once it is up; the page behind can't be used, and can the moment it leaves.
-//  Action sheet: pours out of its button, what destroys comes first and Cancel last, and Cancel has the focus.
-//
-// Usage: BASE_URL=http://127.0.0.1:3010 node scripts/verify-panels.mjs [chrome-srgb chrome-p3 webkit firefox]
-
+// Browser checks for sheet and action sheet interactions.
 import { createReport, engines } from "./lib/browsers.mjs";
 import { HARD_PAGES, PHONE, film, focused, gone, idle, landing, leap, log, isPoured, looks, openBench, rest, runParts, settingCases, sideBySide, slow, tapBeside } from "./lib/bench.mjs";
 import { contrastOf } from "./lib/contrast.mjs";
@@ -28,7 +19,6 @@ const tops = () => document.querySelector(".sklo-sheet")?.getBoundingClientRect(
 const press = (page, selector) => page.locator(selector).evaluate((element) => element.click());
 const near = (a, b, by = 1) => Math.abs(a - b) <= by;
 
-/** Until a panel that was opened with the clock stopped has its glass, with which it sets out. */
 async function made(page) {
   for (let i = 0; i < 100; i++) {
     if (await page.evaluate(() => !!document.querySelector(".sklo-sheet")?.dataset.glassMode)) return;
@@ -37,7 +27,6 @@ async function made(page) {
   }
 }
 
-/** Opens a sheet on the page's own clock and lets it come to rest. */
 async function up(page, which) {
   await page.evaluate(() => window.hold());
   await press(page, `#${which}`);
@@ -45,16 +34,11 @@ async function up(page, which) {
   return film(page, 100, tops);
 }
 
-/** Lets some ms go by, on the page's own clock too if that stands still. */
 async function pause(page, ms) {
   await page.waitForTimeout(ms);
   await film(page, Math.ceil((ms * 60) / 1000), tops);
 }
 
-/**
- * Moves the mouse, or in Chrome a finger, from `x`, `y` by `dy` px in steps of a frame each. Lets go unless it `stays`. If it stands
- * `still` for some ms before that, it throws nothing, and otherwise it lets go right after its last step.
- */
 async function pull(page, x, y, dy, { frames = 10, finger = null, stays = false, still = 0 } = {}) {
   const seen = [];
   const touch = (type, at) =>
@@ -94,7 +78,6 @@ async function sheet(engine, browser) {
   check(engine, "Sheet: at half the window it lies inside its edges", near(half.height, 390) && near(half.left, 8) && near(half.right, 382) && near(half.bottom, 772), JSON.stringify(half));
   check(engine, "Sheet: comes up in one movement", leap(rose) < 75 && rose.at(-1) === rose.at(-10), rose.slice(0, 24).map(Math.round).join(" "));
 
-  // With its handle.
   const handle = page.locator(".sklo-sheet__handle");
   const expanded = () => handle.getAttribute("aria-expanded");
   const before = await expanded();
@@ -110,7 +93,6 @@ async function sheet(engine, browser) {
   check(engine, "Sheet: the arrow keys on the handle do so too", near(lowered.height, 390), `${lowered.height}`);
   check(engine, "Sheet: says which height it goes to", (await log(page)).join() === "detent large,detent medium", (await log(page)).join());
 
-  // Pulled by its title.
   const { top } = lowered;
   let seen = await pull(page, 195, top + 40, -120, { frames: 8, stays: true });
   check(engine, "Sheet: goes with the finger, px by px, once that has gone 8 px", near(seen.at(-1), top - 112), `${top} ${seen.at(-1)}`);
@@ -128,12 +110,10 @@ async function sheet(engine, browser) {
   await page.mouse.up();
   await film(page, 60, tops);
 
-  // A press on a button that turns into a pull is no click.
   await pull(page, 36, 50, 60, { frames: 6, still: 150 });
   await film(page, 60, tops);
   check(engine, "Sheet: a pull that sets out from a button doesn't press it", (await page.locator(SHEET).count()) === 1 && !(await log(page)).includes("sheet false"), (await log(page)).join());
 
-  // Down, and gone.
   seen = await pull(page, 195, 50, 500, { frames: 3 });
   const usable = await page.evaluate(() => !document.querySelector("main").inert);
   back = await film(page, 60, tops);
@@ -161,7 +141,6 @@ async function sheet(engine, browser) {
   await close();
 }
 
-/** Turned around on its way, by keys, clicks and the finger. */
 async function turned(engine, browser) {
   const { page, errors, close } = await open(browser, "", HAND);
   await page.evaluate(() => window.hold());
@@ -176,7 +155,6 @@ async function turned(engine, browser) {
   seen.push(...(await film(page, 80, tops)));
   check(engine, "Sheet: turned around six times on its way, it never jumps", leap(seen) < 75, `${leap(seen).toFixed(0)}: ${seen.slice(0, 34).map(Math.round).join(" ")}`);
 
-  // Caught as it comes up, held, and let go.
   if ((await page.locator(SHEET).count()) === 0) await press(page, "#sheet");
   await film(page, 100, tops);
   await page.keyboard.press("Escape");
@@ -195,7 +173,6 @@ async function turned(engine, browser) {
   await close();
 }
 
-/** What is on it scrolls once it is all the way up, and pulls it down from its own top. */
 async function scrolling(engine, browser) {
   const { page, errors, close } = await open(browser, "", HAND);
   await up(page, "sheet");
@@ -218,7 +195,6 @@ async function scrolling(engine, browser) {
     await pull(page, 100, 300, 330, { frames: 12, finger, still: 150 });
     await page.waitForTimeout(900);
     check(engine, "Sheet: from the top of the text the finger pulls the sheet", near((await box(page)).height, 390), `${(await box(page)).height}`);
-    // A slider goes where the finger goes, and the sheet stays.
     const before = await box(page);
     const slider = await box(page, ".sklo-sheet [role=slider]");
     await pull(page, slider.left + 10, (slider.top + slider.bottom) / 2, -120, { frames: 6, finger, still: 150 });
@@ -228,7 +204,6 @@ async function scrolling(engine, browser) {
     await page.evaluate(() => window.release());
     await page.locator(".sklo-sheet__handle").evaluate((element) => element.click());
     await page.waitForTimeout(900 * slow);
-    // WebKit has no wheel on a page for phones.
     await page.locator(".sklo-sheet__content").evaluate((content) => (content.scrollTop = 200));
     check(engine, "Sheet: its text scrolls at full height", (await scrolled()) === 200);
   }
@@ -236,12 +211,10 @@ async function scrolling(engine, browser) {
   await close();
 }
 
-/** Its owner decides whether it closes, and at which height it is. */
 async function kept(engine, browser) {
   const { page, errors, close } = await open(browser, "", HAND);
   await up(page, "kept");
   const start = await box(page);
-  // Not out of the window: Firefox wouldn't hear of it.
   await pull(page, 195, start.top + 40, 770 - start.top - 40, { frames: 3 });
   const back = (await film(page, 100, tops)).map((at) => Math.min(at, 780));
   check(engine, "Kept sheet: pulled away, it comes back", near(back.at(-1), start.top) && leap(back) < 100, back.slice(0, 16).map(Math.round).join(" "));
@@ -264,7 +237,6 @@ async function kept(engine, browser) {
 
 const ASK = ".sklo-action-sheet";
 
-/** The choices an action has: they come out of its button, and the page around stays in use. */
 async function ask(engine, browser) {
   const { page, errors, close } = await open(browser);
   await page.locator("#ask").press("Enter");
@@ -287,7 +259,6 @@ async function ask(engine, browser) {
   await page.keyboard.press("Enter");
   check(engine, "Action sheet: Cancel does nothing but close it", (await gone(page, ASK)) && (await log(page)).join() === "ask true,ask false,ask closed" && (await focused(page)) === "ask", (await log(page)).join());
 
-  // Turned around on its way, by its button and by Escape.
   const { x, y, width, height } = await page.locator("#ask").boundingBox();
   for (let i = 0; i < 5; i++) {
     await page.mouse.click(x + width / 2, y + height / 2);
@@ -310,7 +281,6 @@ async function ask(engine, browser) {
   await page.keyboard.press("Escape");
   await gone(page, ASK);
 
-  // On a sheet.
   await page.locator("#sheet").click();
   await rest(page, SHEET);
   await page.locator("#last").scrollIntoViewIfNeeded();
@@ -331,13 +301,11 @@ async function ask(engine, browser) {
   for (const [colorScheme, backdrop] of [["light", "white"], ["light", "feed"], ["dark", "white"]]) {
     const other = await open(browser, `backdrop=${backdrop}`, { colorScheme });
     const most = await landing(other.page, "#ask", ASK);
-    // Firefox draws the page's text a pixel narrower than the picture's at 1x, which comes to 13. A colour that jumps comes to 25 and more.
     check(engine, `Action sheet: nothing on it changes on the frame where it lands (${colorScheme}, ${backdrop})`, most.by < 16, JSON.stringify(most));
     await other.close();
   }
 }
 
-/** On a wide window it is a card in the middle, and used with keys and a mouse. */
 async function wide(engine, browser) {
   const { page, errors, close } = await open(browser);
   const shift = () => page.evaluate(() => document.querySelector("#sheet").getBoundingClientRect().left);
@@ -348,14 +316,12 @@ async function wide(engine, browser) {
   const card = await box(page);
   check(engine, "Wide sheet: a card in the middle of the window", near(card.left + card.right, 1280) && near(card.width, 560) && near(card.top + card.bottom, 860, 2), JSON.stringify(card));
   check(engine, "Wide sheet: the page doesn't shift", (await shift()) === before, `${before} ${await shift()}`);
-  // Round and round, and never out.
   const stops = [];
   for (let i = 0; i < 24; i++) {
     await page.keyboard.press("Tab");
     stops.push(await page.evaluate(() => document.querySelector(".sklo-sheet").contains(document.activeElement) && document.activeElement.checkVisibility?.() !== false));
   }
   check(engine, "Wide sheet: Tab stays on it", stops.every(Boolean), stops.map(Number).join(""));
-  // Text can be selected, and that is no pull. Tab may have scrolled away from it.
   await page.locator(".sklo-sheet__page p").first().evaluate((p) => {
     for (let around = p.parentElement; around; around = around.parentElement) around.scrollTop = 0;
   });
@@ -387,15 +353,10 @@ async function wide(engine, browser) {
   await close();
 }
 
-/**
- * From what was clicked on a panel, Shift+Tab goes to the stop before it, and Tab from the last one to the first.
- * In WebKit a click on a button leaves the focus on the panel, and a click on text does everywhere.
- */
 async function tabKey(engine, browser) {
   const PANELS = [
     ["Sheet", "/lab/panels", "#sheet", SHEET, [["text=Notes", "Close"], ["text=Done", "Close"], ["#font", "find"], ["#last", "Name"], ["#last", "Close", "Tab"]]],
     ["Action sheet", "/lab/panels", "#ask", ASK, [["text=Save draft", "Delete draft"], ["text=Cancel", "Save draft"], ["text=Cancel", "Delete draft", "Tab"]]],
-    // Between the field and the first heading is the field's Cancel, which can't be seen, and is no stop.
     ["Sidebar", "/lab/panels", "#nav", "#nav-panel", [["text=Library", "nav-find"], ["text=Empty bin", "Archive"], ["text=Help", "nav-find", "Tab"]]],
     ["Popover", "/lab/components", "#popover", "#popover-panel", [["text=Done", "nested"], ["text=Done", "Offline", "Tab"]]],
     ["Alert", "/lab/components", "#ask", "[role=alertdialog]", [["text=Allow >> nth=-1", "Not now"], ["text=Allow >> nth=-1", "Not now", "Tab"]]],
@@ -404,7 +365,6 @@ async function tabKey(engine, browser) {
     const { page, errors, close } = await openBench(browser, path, opener);
     await page.locator(opener).click();
     await rest(page, panel);
-    // Or the panel would close.
     await page.evaluate(() => window.addEventListener("click", (event) => (event.preventDefault(), event.stopImmediatePropagation()), true));
     const wrong = [];
     for (const [from, right, key = "Shift+Tab"] of ways) {
@@ -419,7 +379,6 @@ async function tabKey(engine, browser) {
   });
 }
 
-/** Everything on it can be read, at both heights, and what lies on it sees it and not the page. */
 async function reads(engine, browser) {
   await sideBySide(browser, HARD_PAGES, async ([colorScheme, backdrop]) => {
     const { page, close } = await open(browser, `backdrop=${backdrop}`, { ...HAND, colorScheme });
@@ -503,7 +462,6 @@ async function narrow(engine, browser) {
   });
 }
 
-/** Without glass over every hard page, and with every setting. */
 async function settings(engine, browser) {
   await sideBySide(browser, settingCases(engine), async ([name, options, backdrop]) => {
     const { page, errors, close } = await open(browser, `backdrop=${backdrop}`, { ...HAND, ...options });
@@ -546,7 +504,6 @@ async function settings(engine, browser) {
   await close();
 }
 
-/** Two buttons that weigh the same look the same, though the page is not the same behind both of them. */
 async function even(engine, browser) {
   await sideBySide(browser, [["light", "white", "rgb(236 214 160)"], ["dark", "black", "rgb(70 74 110)"]], async ([colorScheme, backdrop, band]) => {
     const { page, close } = await open(browser, `backdrop=${backdrop}`, { colorScheme });

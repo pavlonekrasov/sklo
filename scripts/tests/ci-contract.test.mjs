@@ -1,15 +1,9 @@
-// CI must run on every branch, not only on PRs into main.
-//
-// On 2026-12-10 the only workflow lived on one feature branch and pushed only for `main`, so the
-// stacked F-1.1 and F-1.2 PRs (based on other feature branches) showed 0 checks and their gate
-// numbers were self-reported. The rule in AGENTS.md ("CI on every branch") is guarded here.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 
 const CI = new URL("../../.github/workflows/ci.yml", import.meta.url);
 
-/** The `on:` block as { trigger: [its indented lines] }, for a workflow written in block style. */
 function triggers(yaml) {
   const lines = yaml.split(/\r?\n/);
   const start = lines.findIndex((l) => /^on:\s*$/.test(l));
@@ -17,7 +11,7 @@ function triggers(yaml) {
   const out = {};
   let current = null;
   for (const line of lines.slice(start + 1)) {
-    if (/^\S/.test(line)) break; // next top-level key
+    if (/^\S/.test(line)) break;
     const key = /^ {2}([a-z_]+):/.exec(line);
     if (key) {
       current = key[1];

@@ -6,15 +6,8 @@ import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { allResolvedToDist, compileSnippetsAgainstDist, jsxParseErrors } from "../../packages/sklo/tests/helpers/compile-snippets.mjs";
 
-// The docs workbench (DialKit panel on every component page) exports code people paste into their own
-// projects. These checks fail when an exported snippet doesn't compile under strict TypeScript against the
-// built package and the icon library it imports, references an icon it never imports, or drops icons the
-// live preview shows. Icons come from the user's own library: exports use Phosphor, like the site.
-
 register(pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)), "../lib/web-src-loader.mjs")));
 
-// The docs workbench (apps/web/src/components/docs/) is private and gitignored, so these checks skip in a
-// public checkout.
 const exportModule = new URL("../../apps/web/src/components/docs/componentExport.ts", import.meta.url);
 const hasDocsUi = existsSync(exportModule);
 const skipExport = hasDocsUi ? false : "private docs UI (apps/web/src/components/docs) not in this checkout";
@@ -78,7 +71,6 @@ test("only bars have icons, those that the preview shows", { skip: skipExport },
   const state = DEFAULT_COMPONENT_STATE;
   const tabBar = codeOf("tab-bar", state);
   assert.deepEqual(imported(tabBar), ["HeartIcon", "HouseIcon", "MagnifyingGlassIcon", "StackIcon"]);
-  // As in the preview, an icon fills when its tab is selected. The magnifying glass has nothing to fill.
   const fills = (icon) => `(active) => <${icon} weight={active ? "fill" : "bold"} />`;
   for (const [id, label, icon] of [["home", "Home", fills("HouseIcon")], ["search", "Search", `<MagnifyingGlassIcon weight="bold" />`], ["saved", "Saved", fills("HeartIcon")], ["library", "Library", fills("StackIcon")]]) {
     assert.ok(tabBar.includes(`{ id: "${id}", label: "${label}", icon: ${icon} },`), `${id} tab`);

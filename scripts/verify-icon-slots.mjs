@@ -1,40 +1,12 @@
-// Icon slot checks in real browsers: Chrome (sRGB), WebKit and Firefox.
-//
-//  G-I1 Sanitizer: 32 known SVG XSS and fetch payloads, sanitised with sanitizeSvgMarkup and put in
-//       the page with innerHTML (what React's dangerouslySetInnerHTML does), run no script and make
-//       0 network requests in each engine's own parser. Raw payloads in the same page do trigger
-//       both detectors, so the check can fail.
-//  G-I2 Gradients: /lab?icons=gradient gives every tab the same gradient + clip-path icon (same
-//       ids). Ids are unique in the document, every url(#…) resolves inside its own icon, and the
-//       gradient paints in the bar and in the lifted droplet.
-//  Swap: tapping a tab swaps icon / activeIcon,
-//       then the engine is idle (0 redraws over 450 ms).
-//  W12: a 20 px kind: "mask" icon at 3x is as sharp as the same glyph drawn inline (WebKit rasterises
-//       an SVG <mask> inside CSS mask-image at 1x; a mask image must not go the same way).
-//  Switch icons: an icon passed to the switch shows on the glass.
-//  Slider icons: a clickable max icon is a named 44 px button that sets the slider to its max.
-//
-// Usage:
-//   BASE_URL=http://127.0.0.1:3010 pnpm verify:icons
-//   BASE_URL=http://127.0.0.1:3010 node scripts/verify-icon-slots.mjs
-
+// Browser checks for SVG sanitization and icon slots in Chrome, WebKit, and Firefox.
 import { webkit } from "playwright";
 import { baseUrl, collectErrors, createReport, diffPng, glassReady, launchChrome, launchFirefox, webkitPath } from "./lib/browsers.mjs";
 import { renderGlassIconToString, sanitizeSvgMarkup } from "../packages/sklo/src/core/icon.ts";
 import { svgXssPayloads } from "../packages/sklo/tests/fixtures/svg-xss.mjs";
 
 const { check, finish } = createReport("verify-icon-slots");
-// Playwright's 30 s default fits a desktop GPU. A CI runner has none, so Chrome draws WebGL in
-// software: its first /lab load took 45 to 49 s there and timed out in 3 of 6 runs. CI sets this.
 const timeout = Number(process.env.VERIFY_TIMEOUT_MS ?? 30_000);
 
-/**
- * Open the lab and wait for its own readiness signals, not "networkidle": the lab keeps a blob
- * script and a Google Fonts file in flight for ~10 s locally and never went idle within 30 s on CI.
- *
- * Waits use the context's default timeout (VERIFY_TIMEOUT_MS, 120 s on CI, where a lab load took
- * 30 to 49 s against ~3 s locally). Each load's time is logged so a real slowdown still shows up.
- */
 async function openLab(page, query) {
   const t0 = Date.now();
   await page.goto(`${baseUrl}/lab?${query}`, { waitUntil: "load" });
@@ -44,7 +16,6 @@ async function openLab(page, query) {
   console.log(`  lab ready in ${Date.now() - t0} ms (${query})`);
 }
 
-/** Pixels whose channels spread by more than 120: the fixture's gradients, never the grey glass. */
 const saturatedPixels = (page, png) =>
   page.evaluate(async (base64) => {
     const image = new Image();
@@ -74,7 +45,6 @@ const waitFrames = (page, n) =>
     n,
   );
 
-// ---- G-I1 ------------------------------------------------------------------------------------------
 async function verifySanitizer(engine, browser) {
   const page = await browser.newPage();
   page.setDefaultTimeout(timeout);
@@ -113,7 +83,6 @@ async function verifySanitizer(engine, browser) {
     JSON.stringify(clean),
   );
 
-  // Positive control: the raw payloads in the same page trip both detectors.
   await page.evaluate((html) => {
     document.getElementById("raw").innerHTML = html;
   }, `<img src="https://evil.example/x.png" onerror="${js}">${svgXssPayloads(js)[7]}`);
@@ -123,7 +92,6 @@ async function verifySanitizer(engine, browser) {
   await page.close();
 }
 
-// ---- W12 -------------------------------------------------------------------------------------------
 async function maskSharpness(browser) {
   const ctx = await browser.newContext({ viewport: { width: 200, height: 120 }, deviceScaleFactor: 3 });
   ctx.setDefaultTimeout(timeout);
@@ -145,7 +113,6 @@ async function maskSharpness(browser) {
   return delta;
 }
 
-// ---- G-I2, swap, slider icons ------------------------------------------------------------------------
 async function verifyLab(engine, browser) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 }, deviceScaleFactor: 2 });
   ctx.setDefaultTimeout(timeout);
@@ -153,7 +120,7 @@ async function verifyLab(engine, browser) {
   const errors = collectErrors(page);
 
   await openLab(page, "backdrop=grid&paused=1&parked=1&icons=gradient");
-  await page.keyboard.press("h"); // hides the panels
+  await page.keyboard.press("h");
   await page.waitForTimeout(700);
   await waitFrames(page, 6);
 
@@ -177,7 +144,6 @@ async function verifyLab(engine, browser) {
       }
     }
     return {
-      // A tab has both of its icons, and shows one.
       bar: [...document.querySelectorAll(".sklo-tabbar .sklo-tab__icon svg.sklo-icon")].filter((svg) => svg.clientWidth > 0).length,
       ids: ids.length,
       dupes,
@@ -186,8 +152,6 @@ async function verifyLab(engine, browser) {
   });
   check(engine, `G-I2: ${refs.ids} icon ids unique, every url(#…) resolves inside its own icon`, refs.dupes.length === 0 && refs.broken.length === 0 && refs.bar === 4, JSON.stringify(refs));
 
-  // Pixels: the gradient paints in the last tab of the bar, and in the droplet that is parked over the
-  // first two, each compared against hidden icons.
   const lastTab = page.locator(".sklo-tabbar .sklo-tab").last();
   const barBox = await page.locator(".sklo-tabbar").first().boundingBox();
   const setHidden = (sel, hidden) =>
@@ -219,7 +183,6 @@ async function verifyLab(engine, browser) {
   );
   await setHidden(".sklo-tabbar .sklo-tab__icon", false);
 
-  // Slider max icon: a named 44 px button that sets the slider to its max.
   const sliderIcon = await page.evaluate(() => {
     const btn = document.querySelector("button.sklo-slider__icon--max");
     const slider = document.querySelector(".sklo-slider-control [role=slider]");
@@ -237,7 +200,6 @@ async function verifyLab(engine, browser) {
     JSON.stringify({ ...sliderIcon, valueNow }),
   );
 
-  // The engine hides the control's own CSS drawing; an icon passed to the switch lies on top and must stay.
   const glyph = await page.evaluate(() => {
     const el = document.querySelector('.sklo-switch[data-glass-mode="gl"][aria-checked="true"] .sklo-switch__glyph--on');
     const style = el && getComputedStyle(el);
@@ -245,7 +207,6 @@ async function verifyLab(engine, browser) {
   });
   check(engine, "A switch's own icon shows on the glass", glyph?.visibility === "visible" && glyph.opacity === "1", JSON.stringify(glyph));
 
-  // Swap: unparked, tap "Saved". Active glyph swaps on the next frame, then single-context WebGL2 settles to 0 redraws.
   await openLab(page, "backdrop=grid&paused=1&icons=gradient");
   await page.waitForTimeout(700);
   const swap = await page.evaluate(async () => {
@@ -260,8 +221,6 @@ async function verifyLab(engine, browser) {
   const expected = ["#ff0000", "#ff0000", "#00ff00", "#ff0000"];
   check(engine, "Swap: active glyph moves to the tapped tab on the next frame", JSON.stringify(swap.bar) === JSON.stringify(expected), JSON.stringify(swap));
 
-  // Settle, then stay idle: count redraws in 450 ms windows from 1.2 s after the tap, and pass once
-  // two windows in a row are empty (900 ms with 0 draws).
   await page.waitForTimeout(1200);
   const idle = await page.evaluate(async () => {
     const canvas = document.querySelector(".sklo-tabbar .sklo-gl-canvas");
@@ -314,7 +273,6 @@ if (webkitPath) await run("webkit", () => webkit.launch({ executablePath: webkit
 else console.log("Skipping WebKit (set WEBKIT_PATH to run).");
 await run("firefox", () => launchFirefox(process.env.FIREFOX_CHANNEL ?? "moz-firefox"));
 
-// W12: WebKit's mask icon against inline, with Chrome's as the noise floor.
 const chromeBrowser = await launchChrome();
 const chromeMask = await maskSharpness(chromeBrowser);
 await chromeBrowser.close();

@@ -1,12 +1,4 @@
-// The glass sidebar in real browsers, on the public page /lab/panels: it is turned around as it moves, swiped
-// away, used from the keyboard and with the back button, and looked at with every accessibility setting.
-//
-//  Opens:  a dialog with a named navigation in it; the page behind dims, stays where it is, and can't be used.
-//  Closes: by a swipe to its side, a press beside it, Escape, or the back button, and gives the focus back.
-//  Leaves: the page that was chosen comes once the sidebar is out of sight, and takes its entry in the history.
-//
-// Usage: BASE_URL=http://127.0.0.1:3010 node scripts/verify-sidebar.mjs [chrome-srgb chrome-p3 webkit firefox]
-
+// Browser checks for sidebar gestures, keyboard navigation, and contrast.
 import { createReport, engines } from "./lib/browsers.mjs";
 import { HARD_PAGES, PHONE, film, focused, gone, idle, landing, leap, log, isPoured, looks, openBench, rest, runParts, settingCases, sideBySide, slow, tapBeside } from "./lib/bench.mjs";
 import { contrastOf } from "./lib/contrast.mjs";
@@ -26,7 +18,6 @@ async function opened(page) {
   await rest(page, BAR);
 }
 
-/** What a screen reader and the keyboard find. */
 async function opens(engine, browser) {
   const { page, errors, close } = await open(browser);
   await page.locator("#nav").focus();
@@ -51,7 +42,6 @@ async function opens(engine, browser) {
   check(engine, "Opened from the keyboard, the focus is on the page that people are on", state.focus === "Notes,page", state.focus);
   check(engine, "It is as tall as the window, under its button", state.place === "12,8,16", state.place);
 
-  // Safari's Tab leaves out links, unless people ask for them in its settings. WebKit on Linux stops at them.
   const next = engine === "webkit" && process.platform !== "linux" ? "Empty bin" : "Notes";
   const at = [];
   for (const key of ["ArrowDown", "End", "ArrowDown", "ArrowUp", "Home", "Shift+Tab", "Shift+Tab", "Tab", "Tab", "Tab"]) {
@@ -91,7 +81,6 @@ async function drag(page, from, by, { frames = 8, still = 0 } = {}) {
   await page.mouse.up();
 }
 
-/** Every way out, and out again before it is in. */
 async function closes(engine, browser) {
   const { page, errors, close } = await open(browser);
   const said = async () => (await log(page)).filter((word) => !word.startsWith("nav"));
@@ -128,7 +117,6 @@ async function closes(engine, browser) {
   await page.waitForTimeout(200);
   check(engine, "It has told so once each time", (await log(page)).filter((word) => word === "nav closed").length === 3 && (await page.locator(BAR).count()) === 0, (await log(page)).join(" "));
 
-  // The veil goes with the panel, from wherever that is.
   await page.evaluate(() => window.hold());
   await click(page, "#nav");
   const veil = () => Number(document.querySelector(".sklo-sidebar__veil")?.style.opacity ?? 0);
@@ -153,7 +141,6 @@ async function closes(engine, browser) {
   }
 }
 
-/** Links, the history, and the back button. */
 async function leaves(engine, browser) {
   const { page, errors, close } = await open(browser, "back=1");
   const length = () => page.evaluate(() => history.length);
@@ -173,7 +160,6 @@ async function leaves(engine, browser) {
   await page.waitForFunction(() => !history.state?.skloPanel);
   check(engine, "Closed in any other way, its entry goes too", page.url() === start);
 
-  // Faster than the history can follow.
   for (let i = 0; i < 3; i++) {
     await click(page, "#nav");
     await page.waitForTimeout(30);
@@ -184,7 +170,6 @@ async function leaves(engine, browser) {
   await page.waitForTimeout(200);
   check(engine, "Opened and closed four times in a row, there is one entry", (await marked()) && (await length()) - before === 1, `${(await length()) - before}`);
 
-  // From in the page, as the sidebar may be gone before a second step from here gets there.
   await page.locator(row("Archive")).evaluate((link) =>
     link.addEventListener("click", () => setTimeout(() => document.querySelector("#nav").click()), { once: true }),
   );
@@ -245,7 +230,6 @@ async function reads(engine, browser) {
   await sideBySide(browser, HARD_PAGES, async ([colorScheme, backdrop]) => {
     const { page, close } = await open(browser, `backdrop=${backdrop}`, { colorScheme });
     await opened(page);
-    // A plate under it is what a finger or a mouse would bring.
     await page.mouse.move(100, await page.locator(row("Work")).evaluate((element) => element.getBoundingClientRect().top + 20));
     await page.waitForTimeout(400 * slow);
     const found = { ...(await readable(page)), "under the mouse": (await contrastOf(page, page.locator(row("Work")))).ratio };
@@ -273,7 +257,6 @@ async function narrow(engine, browser) {
     check(engine, `320 px, ${dir}, long texts: it stays on the screen, at the side its button is on`, state.inside && state.out === 0 && state.low >= 44 && state.side === (dir === "rtl" ? "right" : "left"), JSON.stringify(state));
     await page.mouse.move(160, 400);
     await page.mouse.wheel(0, 900);
-    // Some browsers take a moment for that, so it is over at the end and not on the way there.
     await page.waitForFunction((q) => {
       const { scrollTop, scrollHeight, clientHeight } = document.querySelector(q);
       return scrollTop > 100 && scrollTop + clientHeight >= scrollHeight - 1;
@@ -286,7 +269,6 @@ async function narrow(engine, browser) {
     await close();
   });
 
-  // Its button can be anywhere: the panel has most of the window all the same.
   await sideBySide(browser, [["in the middle", "inset: 50% auto auto 12px", "12,16"], ["at the bottom", "inset: auto auto 12px 12px", "12,64"]], async ([where, css, expected]) => {
     const { page, close } = await open(browser, "", HAND);
     await page.evaluate((css) => (document.querySelector("#nav").style.cssText = `position: fixed; ${css}`), css);
@@ -301,7 +283,6 @@ async function narrow(engine, browser) {
     await close();
   });
 
-  // Beside it or not, the panel lies at an edge: the one its button is nearer to, or where reading starts.
   const sides = [
     ["in the middle", "ltr", "calc(50vw - 22px)", "left 12"],
     ["in the middle, right to left", "rtl", "calc(50vw - 22px)", "right 12"],

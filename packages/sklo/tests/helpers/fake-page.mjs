@@ -1,8 +1,3 @@
-/**
- * A page small enough to run in Node: elements with a box, computed styles and text, that scroll and
- * stick like the real ones. Just what `SceneCapture` reads.
- */
-
 const INITIAL = {
   display: "block",
   visibility: "visible",
@@ -53,7 +48,6 @@ class FakeText extends FakeNode {
   }
 }
 
-/** `element` and everything it is in. */
 function* upFrom(element) {
   for (let el = element; el; el = el.parentElement) yield el;
 }
@@ -108,7 +102,6 @@ class FakeElement extends FakeNode {
       return one.startsWith("[") && one.slice(1, -1) in this.attrs;
     });
   }
-  /** `box` is where it lies on the page; `css.top` is where a sticky element stops. */
   getBoundingClientRect() {
     let { x: left, y: top } = this.box;
     const { width, height } = this.box;
@@ -147,7 +140,6 @@ export class FakeImage extends FakeElement {
   }
 }
 export class FakeVideo extends FakeElement {}
-/** What is on it is a number, `look`. */
 export class FakeCanvas extends FakeElement {
   look = 0;
   width = 100;
@@ -162,7 +154,6 @@ export class FakeCanvas extends FakeElement {
 export class FakeFrame extends FakeElement {}
 class FakeSvg extends FakeElement {}
 
-/** A Canvas 2D context that draws nothing, but takes on the `look` of the canvases it is given. */
 function drawing() {
   const canvas = { width: 0, height: 0, look: 0 };
   const known = {
@@ -176,7 +167,6 @@ function drawing() {
   return new Proxy(known, { get: (own, name) => own[name] ?? (() => ({})), set: () => true });
 }
 
-/** The text of the last `selectNodeContents`, one line high, across the element it is in. */
 class FakeRange {
   selectNodeContents(node) {
     this.node = node;
@@ -192,7 +182,6 @@ export const image = (options) => Object.assign(new FakeImage(options), options.
 export const frame = (options) => new FakeFrame(options);
 export const canvas = (options) => new FakeCanvas(options);
 
-/** Makes `html > body` with `children` the page; returns its body and how to scroll it. */
 export function page(children, { html = {}, body = {} } = {}) {
   Object.assign(view, { x: 0, y: 0 });
   const box = [0, 0, view.width, 5000];
@@ -209,7 +198,6 @@ export function page(children, { html = {}, body = {} } = {}) {
 
 Object.assign(globalThis, {
   location: { origin: "https://example.test", href: "https://example.test/" },
-  /** An image from somewhere else, which never arrives. */
   Image: class {
     complete = false;
   },
@@ -240,12 +228,10 @@ Object.assign(globalThis, {
     }),
 });
 
-/** An atlas that holds `texels` in all and hands out one spot per bitmap. */
 export class FakeAtlas {
   generation = 0;
   bytes = 0;
   placed = new Map();
-  /** What each picture last looked like. */
   looks = new Map();
   constructor(texels = Infinity) {
     this.room = texels;
@@ -260,7 +246,6 @@ export class FakeAtlas {
     this.looks.set(id, source.look ?? 0);
     return spot;
   }
-  /** Its pixels as they are now, for whoever asks for them later. */
   glance(id) {
     const pixels = Uint8Array.of(this.looks.get(id), 0, 0, 255);
     return { take: () => pixels };

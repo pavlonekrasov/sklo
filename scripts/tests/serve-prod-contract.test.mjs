@@ -1,10 +1,3 @@
-// The local production server (scripts/serve-prod.mjs) must hand browsers the same
-// Cache-Control that Vercel's edge does, or the verify scripts measure a site nobody gets.
-//
-// `next start` sends Next.js's CDN header (`s-maxage=600, stale-while-revalidate=…`) to the
-// browser. Chrome honours it: after an in-tab navigation it answers a <Link> prefetch from its
-// disk cache and holds a background revalidation open for ~27 s, which pushed every
-// `networkidle` wait in verify-cross-browser past 30 s. Vercel never sends that header.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -26,23 +19,21 @@ const ONE_YEAR = 31536000;
 
 test("pages and RSC payloads: every Cache-Control Next.js writes for a prerender reaches the browser as Vercel sends it", () => {
   const nextHeaders = [
-    getCacheControlHeader({ revalidate: 600, expire: ONE_YEAR }), // ISR page (the GitHub stars fetch)
-    getCacheControlHeader({ revalidate: ONE_YEAR, expire: undefined }), // fully static page
-    getCacheControlHeader({ revalidate: false, expire: undefined }), // static, no revalidate
+    getCacheControlHeader({ revalidate: 600, expire: ONE_YEAR }),
+    getCacheControlHeader({ revalidate: ONE_YEAR, expire: undefined }),
+    getCacheControlHeader({ revalidate: false, expire: undefined }),
   ];
   assert.equal(nextHeaders[0], "s-maxage=600, stale-while-revalidate=31535400");
   for (const header of nextHeaders) assert.equal(edgeCacheControl(header), BROWSER_CACHE_CONTROL, header);
-  // Measured on liquidglass.pavlonekrasov.com (Vercel) for /, /lab, an RSC prefetch of /,
-  // /robots.txt and /icon.svg on 2026-12-09.
   assert.equal(BROWSER_CACHE_CONTROL, "public, max-age=0, must-revalidate");
 });
 
 test("headers meant for the browser pass through unchanged, as they do on Vercel", () => {
   for (const header of [
-    "public, max-age=3600, stale-while-revalidate=86400", // llms.txt route handler (measured on Vercel)
-    "public, max-age=31536000, immutable", // /_next/static
-    getCacheControlHeader({ revalidate: 0, expire: undefined }), // dynamic render
-    "no-store", // /api/github-stars
+    "public, max-age=3600, stale-while-revalidate=86400",
+    "public, max-age=31536000, immutable",
+    getCacheControlHeader({ revalidate: 0, expire: undefined }),
+    "no-store",
   ]) {
     assert.equal(edgeCacheControl(header), header);
   }
@@ -81,7 +72,6 @@ test("the server rewrites Cache-Control whether Next sets it with setHeader or p
   assert.deepEqual(await got("/static"), ["public, max-age=31536000, immutable", null]);
 });
 
-/** An app whose `next` answers with the build that was on disk when it started. */
 function fakeApp() {
   const dir = mkdtempSync(path.join(tmpdir(), "sklo-serve-"));
   const write = (file, text) => {
@@ -99,7 +89,6 @@ function fakeApp() {
   return {
     dir,
     startBuild: () => rmSync(path.join(dir, ".next/export-marker.json"), { force: true }),
-    /** `next build` writes the marker last. */
     finishBuild(id) {
       write(".next/BUILD_ID", id);
       write(".next/export-marker.json", "{}");

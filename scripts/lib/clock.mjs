@@ -1,8 +1,3 @@
-/**
- * For `addInitScript`. Lets a page run frame by frame: `window.hold()` stops its clock, `window.step(frames)`
- * moves it on by 60ths of a second, and `window.release()` lets it run again. What happens while it stands still
- * happens at the time it shows, so a throw is as fast on a slow machine as on any other.
- */
 export const clock = () => {
   const real = window.requestAnimationFrame.bind(window);
   const cancel = window.cancelAnimationFrame.bind(window);
@@ -31,7 +26,6 @@ export const clock = () => {
     new Promise((resolve) =>
       real(() => {
         held = true;
-        // What was asked for earlier in this frame still comes with the next one.
         real((time) => {
           now = time;
           resolve();

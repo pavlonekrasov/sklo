@@ -1,20 +1,11 @@
-// Type-checks generated snippets the way a user's project would: each snippet is its own .tsx file
-// that imports "@pavlonekrasov/sklo" by its published name, resolved through the site's
-// node_modules link and the package.json `exports` map to the BUILT `dist/` typings, not to `src/`.
-// Icon libraries (lucide-react and the others the README shows) are dev dependencies of this
-// package, so anything the site can't resolve is looked up from here. Run `pnpm build:pkg` first.
-// Equivalent to `tsc --noEmit` under strict settings, with the snippets held in memory so nothing is
-// written into the repo.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../../../..");
-/** Snippets live (virtually) inside apps/web so the package resolves like it does for any app. */
 const virtualDir = path.join(repo, "apps/web/__export_check__");
 const distDir = path.join(repo, "packages/sklo/dist");
-/** Where a snippet's other imports (icon libraries) resolve from when the site has no link to them. */
 const packageAnchor = path.join(repo, "packages/sklo/tests/__snippet__.tsx");
 
 export const STRICT_OPTIONS = {
@@ -33,11 +24,6 @@ export const STRICT_OPTIONS = {
   types: [],
 };
 
-/**
- * @param {Iterable<[string, string]>} snippets `[name, tsxSource]` pairs
- * @returns {{ errors: Record<string, string[]>, resolved: string[] }} errors per snippet name, and
- *   every file the package imports resolved to (all must sit in dist/).
- */
 export function compileSnippetsAgainstDist(snippets) {
   const files = new Map();
   const nameOf = new Map();
@@ -83,12 +69,10 @@ export function compileSnippetsAgainstDist(snippets) {
   return { errors, resolved: [...resolved] };
 }
 
-/** True when every package import resolved to a declaration file inside the built dist/. */
 export function allResolvedToDist(resolved) {
   return resolved.length > 0 && resolved.every((f) => f.startsWith(distDir + path.sep) && /\.d\.(c|m)?ts$/.test(f));
 }
 
-/** Syntax errors of a .jsx snippet (JavaScript has no types to check). */
 export function jsxParseErrors(name, code) {
   const sf = ts.createSourceFile(`${name}.jsx`, code, ts.ScriptTarget.ES2022, true, ts.ScriptKind.JSX);
   return (sf.parseDiagnostics ?? []).map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n"));

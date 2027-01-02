@@ -1,12 +1,4 @@
-/**
- * Drives the real control layers in Node: fake element, real pointer handlers, a clock the test owns.
- *
- * The element sits outside the viewport, so a layer moves its springs and returns before it draws.
- * Reading private springs is confined to the `look` functions here.
- */
-
 const media = { reduced: false, dark: false };
-/** Flips an OS setting mid-test. */
 export const setReducedMotion = (on) => {
   media.reduced = on;
 };
@@ -81,7 +73,6 @@ export class MotionRig {
   now = 1000;
   running = false;
 
-  /** `create(element, canvas)` returns the layer; `look(layer, rig)` what a person would see of it. */
   constructor({ width, height, create, look }) {
     this.element = new FakeElement(width, height);
     this.layer = create(this.element, fakeCanvas());
@@ -95,21 +86,18 @@ export class MotionRig {
     return this.look(this.layer, this);
   }
 
-  /** One frame `ms` after the last. */
   frame(ms = 1000 / 120) {
     this.now += ms;
     this.running = this.layer.render({ now: this.now, dpr: 2, gl: GL });
     return this.see();
   }
 
-  /** Frames for `ms`; returns what was seen on each. */
   run(ms, step = 1000 / 120) {
     const seen = [];
     for (let left = ms; left > 1e-6; left -= step) seen.push(this.frame(Math.min(step, left)));
     return seen;
   }
 
-  /** Frames until the layer goes idle; how long that took, or Infinity if it never does. */
   settle(limit = 6000) {
     const start = this.now;
     while (this.now - start < limit) {
@@ -138,7 +126,6 @@ export class MotionRig {
     this.fire("lostpointercapture", x);
   }
 
-  /** Moves the held pointer to `x` at a steady speed, a frame at a time. */
   drag(x, ms, step = 1000 / 120) {
     const from = this.x;
     const frames = Math.max(1, Math.round(ms / step));
@@ -156,18 +143,10 @@ export class MotionRig {
   }
 }
 
-// ---------------------------------------------------------------------------
-// The controls, held by a parent that stores what they report
-// ---------------------------------------------------------------------------
-
 const { SliderLayer, SwitchLayer } = await import("../../src/engine/layers/sliderSwitchLayer.ts");
 const { TabBarLayer } = await import("../../src/engine/layers/tabBarLayer.ts");
 const { ButtonLayer } = await import("../../src/engine/layers/buttonLayer.ts");
 
-/**
- * Mounts `Layer` with `props`. `accept` is the parent: it turns a reported value into the props it
- * passes back, or null when it refuses.
- */
 function mount(Layer, { width, height, props, report, accept, look, placed }) {
   const calls = [];
   const rig = new MotionRig({
@@ -220,7 +199,6 @@ export function toggle({ checked = false, accept = (v) => ({ checked: v }), ...p
 }
 
 export function tabBar({ width = 352, height = 60, rtl = false, accept = (i) => ({ selected: i }), ...props } = {}) {
-  /** The buttons as a page lays them out: evenly, from the right on a right-to-left one. */
   const page = { rtl, element: null, count: props.count ?? 4 };
   const slot = (index) => {
     const wide = (page.element.width - 8) / page.count;
@@ -266,7 +244,6 @@ export function button({ width = 120, height = 44, ...props } = {}) {
 
 const { TouchDriver } = await import("../../src/engine/touch.ts");
 
-/** A pressable piece of glass, without the layer that draws it. */
 export function pressable({ width = 120, height = 44 } = {}) {
   const element = new FakeElement(width, height);
   const driver = new TouchDriver(element, () => {});
@@ -280,7 +257,6 @@ export function pressable({ width = 120, height = 44 } = {}) {
       for (let left = ms; left > 1e-6; left -= step) driver.advance((now += Math.min(step, left)));
       return Number(element.style.scale.split(" ")[0]) || 1;
     },
-    /** Like the engine: frames only while there is something to move. */
     untilIdle() {
       while (driver.active) driver.advance((now += 1000 / 120));
     },

@@ -1,12 +1,9 @@
-// Increase Contrast and Reduce Transparency leave no glass: every control is a plain pane, and has to be read.
-
 import { baseUrl } from "./browsers.mjs";
 import { weakOnGlass } from "./contrast.mjs";
 
 const DESK = { width: 1280, height: 820 };
 const PHONE = { width: 390, height: 760 };
 
-/** Notes on every frame which labels on plain panes are still on their way to another colour, while their pane is there. */
 const watchLate = () => {
   const late = (window.__late = new Set());
   const look = () => {
@@ -20,7 +17,6 @@ const watchLate = () => {
   look();
 };
 
-/** Goes through the pages of `slugs` by their links in one light and one dark theme, and opens what they open. */
 async function tour(browser, slugs, { features, contrast, isDeaf }) {
   const context = await browser.newContext({ viewport: DESK, colorScheme: "light" });
   const page = await context.newPage();
@@ -52,7 +48,6 @@ async function tour(browser, slugs, { features, contrast, isDeaf }) {
       await page.waitForTimeout(400);
     }
   };
-  // The settings come on over drawn glass. From the second page on, they are there first.
   await page.goto(`${baseUrl}/components/${slugs[0]}`, { waitUntil: "load" });
   await page.waitForSelector('.sklo-button[data-glass-mode="gl"]');
   if (contrast) await page.emulateMedia({ contrast });
@@ -75,11 +70,8 @@ async function tour(browser, slugs, { features, contrast, isDeaf }) {
   return { labels, weak, late };
 }
 
-/** Everything on a control can be read where nothing draws its glass, also after a theme switch, and if it comes later. */
 export async function checkPlainPanes(name, browser, slugs, check) {
-  // Playwright's Firefox changes the setting without telling the page.
   const settings = [["Increase Contrast", { contrast: "more", isDeaf: name === "firefox" }]];
-  // Playwright has no option for it, and only Chrome has the setting.
   if (name.startsWith("chrome")) settings.push(["Reduce Transparency", { features: [{ name: "prefers-reduced-transparency", value: "reduce" }] }]);
   await Promise.all(
     settings.map(async ([setting, options]) => {

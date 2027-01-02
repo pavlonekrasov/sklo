@@ -1,28 +1,4 @@
-// The browser gate for sklo, in Chrome (sRGB and Display-P3), WebKit and Firefox.
-//
-//  Engine:    one shared WebGL2 context, every glass surface drawn by it, 0 fps once settled.
-//  Redraw:    coming back to the tab and losing the WebGL context both bring back the same pixels.
-//  Controls:  switch, segmented control, menu and export drawer work; the keyboard focus ring shows and
-//             keeps the control's corners; dragging selects no page text; nothing overflows a phone.
-//  Blur:      no CSS blur stands in for the glass, and every component is the same glass.
-//  Contrast:  separate buttons each read the backdrop behind them, not their neighbour's.
-//  Options:   every optics key, bezel curve and spring option changes the glass, and undoing it restores it;
-//             the first one never freezes the page; menu text stays readable; the switch track is 28 px.
-//  Page:      a picture put behind the glass shows through it, and one with `data-sklo-ignore` doesn't.
-//  Pages:     every component page, opened directly, is styled and runs on real glass; old URLs redirect;
-//             the scroll edge clears at the end of what scrolls under it.
-//  Settings:  with Increase Contrast and Reduce Transparency every label and icon of every component can be read,
-//             in light and dark, after a theme switch and on what opens.
-//  One glass: a menu's panel and its button, over the same thing, have the same colour, and the panel's
-//             rim shows as much of what is behind it.
-//  Feed:      scrolling reads the page 0 times and keeps the atlas within 32 MiB.
-//  Colour:    Display-P3 draws what sRGB draws (needs chrome-srgb and chrome-p3 in one run).
-//
-// Usage:
-//   BASE_URL=http://127.0.0.1:3010 pnpm verify:cross-browser            # all four
-//   BASE_URL=http://127.0.0.1:3010 pnpm verify:cross-browser webkit     # or name the ones to run
-//   pnpm verify:visuals = chrome-srgb chrome-p3, pnpm verify:firefox = firefox
-
+// Cross-browser checks for Chrome (sRGB + P3), WebKit, and Firefox.
 import path from "node:path";
 import { baseUrl, collectErrors, createReport, diffPng, engines, glassReady } from "./lib/browsers.mjs";
 import { checkPlainPanes } from "./lib/plainPanes.mjs";
@@ -31,7 +7,6 @@ const VIEWPORT = { width: 1280, height: 820 };
 const ATLAS_CAP_BYTES = 32 * 1024 * 1024;
 const DOCK = ".lab-dock";
 
-/** One value off its default for every option; `foreground` needs the automatic one out of the way. */
 const OPTIONS = {
   ...Object.fromEntries(
     Object.entries({
@@ -84,7 +59,6 @@ async function open(page, url, settleMs = 900) {
   await page.waitForTimeout(settleMs);
 }
 
-/** Waits until the shaders are ready, the page is read and the engine stopped drawing; returns its last stats. */
 async function waitIdle(page, timeoutMs = 8000) {
   const end = Date.now() + timeoutMs;
   const settled = (s) => s?.fps === 0 && !s.compiling && !s.page?.reading;
@@ -96,7 +70,6 @@ async function waitIdle(page, timeoutMs = 8000) {
   return last;
 }
 
-/** Controls in sight that are still on the CSS fallback. A search field's Cancel is out of sight until it is used. */
 const surfacesOnFrost = (page) =>
   page.evaluate(() =>
     [...document.querySelectorAll(".sklo-glass-surface, .sklo-switch, .sklo-slider")]
@@ -127,7 +100,6 @@ async function checkEngine(name, page) {
   check(name, "Every control on /lab is real glass", frost.length === 0, frost.join(" | "));
 }
 
-/** Clicks the theme toggle. The frames painted with the new page behind text still in the old colour, and the ms it took on this machine. */
 const themeSwitch = (page) =>
   page.evaluate(async () => {
     const glass = document.querySelector(".sklo-button[data-fg]");
@@ -136,7 +108,7 @@ const themeSwitch = (page) =>
     let ms = 2000;
     new MutationObserver(() => (ms = Math.min(ms, Math.round(performance.now() - start)))).observe(glass, { attributeFilter: ["data-fg"] });
     document.querySelector('button[aria-label^="Switch to"]').click();
-    await null; // the engine hears of the new theme in a microtask, so this loop's callbacks run after its own
+    await null;
     let late = -1;
     do {
       late++;
@@ -145,7 +117,6 @@ const themeSwitch = (page) =>
     return { late, ms };
   });
 
-/** How much the free right ends of a hovered menu row and of another row change (mean Δ). */
 async function menuHover(page) {
   const [other, , hovered] = await page.locator("[role=menuitem]").all();
   const end = async (row) => {
@@ -164,7 +135,6 @@ async function menuHover(page) {
   return { hovered: await change(0), other: await change(1), ratio };
 }
 
-/** The open menu's text color against the middle color of its panel, or of one part of it. */
 async function menuContrast(page, part = page.locator("[role=menu]")) {
   const panel = await part.screenshot();
   return page.evaluate(async (png) => {
@@ -209,7 +179,6 @@ async function checkControls(name, page) {
   check(name, "Switch answers a click with no pointer (a label, a screen reader)", (await toggle.getAttribute("aria-checked")) === before);
 
   await page.getByRole("button", { name: "Menu" }).click();
-  // The morph is over: software WebKit takes over a second for it.
   await page.waitForSelector('[role=menu][data-glass-mode="gl"]');
   await waitIdle(page);
   const menu = await page.locator("[role=menu]").boundingBox();
@@ -240,7 +209,7 @@ async function checkControls(name, page) {
   check(name, "Export drawer shows the code and the lab credits DialKit", lab.exports && lab.credits, JSON.stringify(lab));
 
   const rings = {};
-  await page.keyboard.press("Tab"); // focus moved from here on counts as keyboard focus
+  await page.keyboard.press("Tab");
   for (const selector of [".sklo-tab.is-active", ".sklo-segment.is-active", ".sklo-button--icon-only"]) {
     const control = page.locator(selector).first();
     await control.focus();
@@ -278,7 +247,6 @@ async function checkRedraw(name, page) {
     check(name, "Display-P3 matches sRGB (mean Δ < 1.5)", delta.meanDelta < 1.5, JSON.stringify(delta));
   }
 
-  // Some browsers bring a tab back with its canvases empty.
   await page.evaluate(() => {
     const { prototype } = WebGL2RenderingContext;
     const { linkProgram } = prototype;
@@ -330,7 +298,6 @@ async function checkOptions(name, page) {
   const shot = () => page.locator(DOCK).screenshot();
   const base = await shot();
 
-  // The first option needs shaders of its own.
   await page.evaluate(() => {
     let last = performance.now();
     window.__longestBlock = 0;
@@ -359,7 +326,6 @@ async function checkOptions(name, page) {
     const canvas = el.querySelector("canvas");
     const box = canvas.getBoundingClientRect();
     const scale = canvas.width / box.width;
-    // A column on the side of the track that the thumb leaves free, inside the round end.
     const x = Math.round((el.getBoundingClientRect().left - box.left + 15) * scale);
     const column = canvas.getContext("2d").getImageData(x, 0, 1, canvas.height).data;
     return column.filter((v, i) => i % 4 === 3 && v > 200).length / scale;
@@ -391,7 +357,6 @@ async function checkOptions(name, page) {
   check(name, "motion.response sets how long the switch takes", settle[0.7] > settle[0.2] * 1.8, `${settle[0.2]} ms at 0.2, ${settle[0.7]} ms at 0.7`);
 }
 
-/** The middle of the round button's glass, over a red picture, over nothing, and under one it is told to ignore. */
 async function checkPage(name, page) {
   await open(page, "/lab?backdrop=grid&paused=1");
   await waitIdle(page);
@@ -487,7 +452,6 @@ async function checkHomeAndPhone(name, page) {
     JSON.stringify(switched),
   );
 
-  // Its own switch pinned, transitions off: only CSS hears of the system's theme.
   await page.evaluate(() => localStorage.setItem("sklo-theme", document.documentElement.dataset.theme));
   await page.addStyleTag({
     content: `* { transition: none !important }
@@ -508,7 +472,6 @@ async function checkHomeAndPhone(name, page) {
   const overflow = {};
   const cut = [];
   await page.setViewportSize({ width: 390, height: 760 });
-  // The tab bar has labels only with the icons of the tests.
   for (const url of ["/", "/lab?backdrop=grid&paused=1", "/lab?backdrop=grid&paused=1&icons=gradient"]) {
     await open(page, url, 400);
     overflow[url] = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -525,9 +488,7 @@ async function checkHomeAndPhone(name, page) {
   check(name, "Tabs and segments show their whole labels on a phone", cut.length === 0, cut.join(", "));
 }
 
-/** Every page has one row in the list left of a wide page and one in the phone's sidebar, with the same icon. */
 async function checkSidebars(name, page) {
-  /** What the rows say, with each icon as its paths, and what is wrong with how they look. */
   const read = (selector) =>
     page.locator(selector).evaluateAll((rows) => ({
       rows: rows.map((row) => ({
@@ -551,7 +512,6 @@ async function checkSidebars(name, page) {
     await page.locator(".docs-glass-nav__toggle").click();
     await page.locator(".sklo-sidebar__item").first().waitFor();
     const phone = await read(".sklo-sidebar__item");
-    // Closing it goes one step back in the history, which would stop the next page from loading.
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => !history.state?.skloPanel);
     await page.setViewportSize({ width: 1280, height: 760 });
@@ -571,7 +531,6 @@ async function checkSidebars(name, page) {
   check(name, "The wide page's sidebar has the phone's rows, icons and current page, under its two headings", wrong.length === 0, wrong.join(" | "));
 }
 
-/** Puts one thing behind a whole menu, and compares a line of pixels 6 px into its button and its panel. */
 async function checkOneGlass(name, page) {
   await open(page, "/components/menu", 300);
   await page.addStyleTag({
@@ -589,7 +548,6 @@ async function checkOneGlass(name, page) {
       document.documentElement.style.setProperty("--behind", value);
       return window.__skloEngine.stats().page.readings;
     }, behind);
-    // A busy browser takes over a second for it.
     await isRead(before + 1);
     await trigger.click();
     await page.waitForTimeout(1200);
@@ -620,7 +578,6 @@ async function checkOneGlass(name, page) {
   );
 }
 
-/** Every component over the same page: the middle of each has the same colour and shows as much. */
 async function checkSameGlass(name, page) {
   await open(page, "/lab?backdrop=grid&paused=1", 300);
   await page.evaluate(() => {
@@ -634,7 +591,6 @@ async function checkSameGlass(name, page) {
     content: ".lab-dock .sklo-button > :not(canvas), [role=menu] > * { opacity: 0 !important } .lab-dock .sklo-button { color: transparent !important; text-shadow: none !important }",
   });
   const dock = page.locator(".lab-dock");
-  // Clear of the lens at both ends, and of the pill on the first tab.
   const parts = {
     button: [dock.locator(".sklo-menu__trigger"), 18, 18],
     tabs: [dock.locator(".sklo-tabbar"), 180, 26],
@@ -647,7 +603,7 @@ async function checkSameGlass(name, page) {
     await parts.button[0].click();
     await page.waitForSelector('[role=menu][data-glass-mode="gl"]');
     await page.mouse.move(2, 2);
-    await page.waitForTimeout(1500); // the light of the click has gone out
+    await page.waitForTimeout(1500);
     const seen = {};
     for (const [part, [element, left, right]] of Object.entries(parts)) {
       const box = await element.boundingBox();
@@ -668,7 +624,6 @@ async function checkSameGlass(name, page) {
   check(name, "Same glass: every component has the colour of a button", Object.values(off).every((d) => d <= 3), JSON.stringify(off));
   const lines = await compare("repeating-linear-gradient(90deg, #0d1117 0 9px, #8fb7e8 9px 12px)");
   const detail = Object.fromEntries(Object.entries(lines).map(([part, line]) => [part, line.detail]));
-  // The stripes are 170 levels apart. A blur wider than they are leaves less than 10 of that.
   check(
     name,
     "Same glass: the page shows through the middle of every component, not a blur of it",
@@ -677,7 +632,6 @@ async function checkSameGlass(name, page) {
   );
 }
 
-/** The mean colour of a row of pixels, and how many levels of green lie between its darker and lighter ones. */
 const lineOf = (page, png) =>
   page.evaluate(async (data64) => {
     const image = new Image();
@@ -692,16 +646,13 @@ const lineOf = (page, png) =>
     return { color, detail: greens[Math.floor(greens.length * 0.95)] - greens[Math.floor(greens.length * 0.05)] };
   }, png);
 
-/** From the first frame of a page until its glass is up, and while a menu opens, nothing shows a CSS blur. */
 async function checkNoBlur(name, context) {
   const page = await context.newPage();
   await page.addInitScript(() => {
     window.__blurred = {};
     const { port1, port2 } = new MessageChannel();
-    // After every callback of the frame, so this is what gets painted.
     port1.onmessage = () => {
       for (const element of document.querySelectorAll("body *")) {
-        // An edge is a blur by design, and DialKit isn't ours.
         if (element.closest(".sklo-scroll-edge, [class*=dialkit]")) continue;
         const style = getComputedStyle(element);
         const filter = style.backdropFilter ?? style.webkitBackdropFilter ?? "none";
@@ -729,9 +680,7 @@ async function checkNoBlur(name, context) {
   await page.close();
 }
 
-/** The docs pages are not in the public repo, so a checkout without them has nothing to check here. */
 async function checkComponentPages(name, page) {
-  // Fetched by the page: Playwright's own client trips over connections the server closed for being idle.
   const get = (url) => page.evaluate(async (u) => fetch(u).then(async (r) => ({ status: r.status, html: await r.text() })), url);
   const index = await get("/components");
   if (index.status !== 200) return console.log(`  ${name}: no component pages in this checkout`);
@@ -773,8 +722,6 @@ for (const name of Object.keys(engines).filter((engine) => picked.includes(engin
   const browser = await engines[name]();
   try {
     const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 2 });
-    // Keeps every WebGL2 context the page makes, so checkRedraw can lose the engine's, and notes when
-    // each control became glass.
     await context.addInitScript(() => {
       const at = new Map();
       new MutationObserver((records) => {

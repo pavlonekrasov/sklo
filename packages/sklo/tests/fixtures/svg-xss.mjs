@@ -1,5 +1,3 @@
-// Known SVG XSS and exfiltration payloads, shared by tests/icon-core.test.mjs (string checks) and
-// scripts/verify-icon-slots.mjs (each browser's own parser). `js` is the script a payload tries to run.
 export function svgXssPayloads(js = "alert(1)") {
   return [
     `<svg onload="${js}"><path d="M0 0"/></svg>`,

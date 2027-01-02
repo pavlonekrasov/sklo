@@ -1,15 +1,4 @@
-// Selects, context menus, steppers and page controls in real browsers, and the tab bar that folds, on the
-// public page /lab/choices: used by mouse, finger and keyboard, and turned around as they move.
-//
-//  Select:  a listbox that opens on what is chosen; letters, arrows, Escape and Tab; what the form is sent.
-//  Context: opens where it is asked for, by a right click, a long press or the keyboard; one press can pick.
-//  First:   the first panel on a page is glass from its first frame, or frost that glass takes the place of.
-//  Stepper: one step a click, more while it is held, stops at its ends.
-//  Pages:   a tap beside the dot, a click on one, a finger along them all; its mark glides.
-//  Tab bar: folds as the page scrolls down and unfolds as it scrolls up, without a jump, however often.
-//
-// Usage: BASE_URL=http://127.0.0.1:3010 node scripts/verify-choices.mjs [chrome-srgb chrome-p3 webkit firefox]
-
+// Browser checks for select, context menu, stepper, page control, and folding tab bar.
 import { createReport, engines } from "./lib/browsers.mjs";
 import { HARD_PAGES, PHONE, film, focused, gone, idle, landing, leap, log, isPoured, looks, openBench, rest, runParts, settingCases, sideBySide, slow } from "./lib/bench.mjs";
 import { contrastOf } from "./lib/contrast.mjs";
@@ -29,7 +18,6 @@ const middle = async (page, selector) => {
   const { x, y, width, height } = await page.locator(selector).first().boundingBox();
   return [x + width / 2, y + height / 2];
 };
-/** A finger, which Playwright has only in Chrome: the same events in every engine. */
 const touch = (page, type, x, y) =>
   page.evaluate(
     ({ type, x, y }) => {
@@ -82,7 +70,6 @@ async function select(engine, browser) {
   const shown = () => page.locator("#order [data-current]").textContent();
   check(engine, "Select: Return chooses; the button says it, and keeps its width", (await shown()) === "Oldest" && Math.abs((await width()) - before) < 0.1 && (await focused(page)) === "order", `${await shown()} ${before} ${await width()}`);
 
-  // Letters open it, and a pause starts a new word.
   await page.keyboard.press("n");
   await settled(page, LIST);
   await page.keyboard.press("n");
@@ -91,7 +78,6 @@ async function select(engine, browser) {
   letters.push(await focused(page));
   await page.keyboard.press("Tab");
   await gone(page, LIST);
-  // Safari's Tab leaves out buttons, unless people ask for them in its settings.
   const next = await focused(page);
   check(engine, "Select: letters open it and find an option by its first ones, and Tab goes on from the button", letters[0].startsWith("N") && letters[1] === "Name" && (engine === "webkit" ? next !== "order" : next === "city"), `${letters.join()} ${next}`);
 
@@ -123,11 +109,9 @@ async function select(engine, browser) {
   await close();
 }
 
-/** What moves is turned around halfway, several times in a row. */
 async function turns(engine, browser) {
   const { page, close } = await open(browser);
   const press = () => page.locator("#order").evaluate((button) => button.click());
-  // One that is closed before the page has been read was never there, so it says so at once. Here it is to be on its way.
   await press();
   await page.waitForSelector(`${LIST}[data-glass-mode="gl"]`);
   await press();
@@ -166,7 +150,6 @@ async function context(engine, browser) {
   await page.keyboard.press("Escape");
   await gone(page, MENU);
 
-  // Somewhere else while it is open: that one folds away, and this one opens.
   await page.mouse.click(x + 30, y + height - 6, { button: "right" });
   await settled(page, MENU);
   await page.mouse.click(x + width - 20, y + 8, { button: "right" });
@@ -186,7 +169,6 @@ async function context(engine, browser) {
 
   await page.locator("#link").focus();
   await page.evaluate(() => {
-    // Playwright's keyboard doesn't open context menus: this is what a browser sends.
     const link = document.querySelector("#link");
     link.dispatchEvent(new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true }));
     link.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 0, clientY: 0 }));
@@ -206,8 +188,6 @@ async function context(engine, browser) {
   await page.mouse.wheel(0, 60);
   check(engine, "Context menu: it goes when the page scrolls away from under it", await gone(page, MENU));
 
-  // Its last item asks first, and the menu is gone by the time that shows.
-  // It has to stand still first: some browsers glide.
   await page.evaluate(() => scrollTo(0, 0));
   for (let still = 0, was = -1; still < 5; await page.waitForTimeout(50)) {
     const at = await page.evaluate(() => scrollY);
@@ -227,7 +207,6 @@ async function context(engine, browser) {
   await close();
 }
 
-/** For `addInitScript`: shaders are done once `window.__slow` is false. */
 const slowCompiler = () => {
   window.__slow = true;
   const { getProgramParameter, getSyncParameter } = WebGL2RenderingContext.prototype;
@@ -241,12 +220,10 @@ const slowCompiler = () => {
   });
 };
 
-/** On a page that has no other panel, so that nothing has been drawn yet that this one can use. */
 async function first(engine, browser) {
   for (const [how, before] of [["", undefined], [", before its shaders are ready", slowCompiler]]) {
     const { page, errors, close } = await openBench(browser, "/lab/choices", "#card", "alone=1", { glass: "", before });
     if (!before) {
-      // The compiler starts a moment after the page has loaded.
       await page.waitForTimeout(1500 * slow);
       await page.waitForFunction(() => window.__skloEngine?.stats().compiling === false && window.__skloEngine.stats().page.readings > 0);
     }
@@ -264,7 +241,6 @@ async function first(engine, browser) {
   }
 }
 
-/** With a finger: a long press opens it, and the same press can go on to an item. */
 async function press(engine, browser) {
   const { page, errors, close } = await open(browser);
   const { x, y, height } = await page.locator("#card").boundingBox();
@@ -344,7 +320,6 @@ async function stepper(engine, browser) {
   const round = await focused(page);
   check(engine, "Stepper: tenths stay tenths, and in a toolbar the arrow keys go along that", steps.join() === "1.1,1.2,1.3,1.4" && onto === "zoom" && round === "look", `${steps.join()} ${onto} ${round}`);
 
-  // On a sheet it is a fill on the glass that is there.
   await page.locator("#sheet").click();
   await settled(page, "[role=dialog]");
   const flat = await page.evaluate(() => ["#on-sheet", "#paper", "#sheet-pages"].map((q) => !document.querySelector(q).matches(".sklo-glass-surface")).join());
@@ -360,7 +335,6 @@ async function stepper(engine, browser) {
   await close();
 }
 
-/** Whether the mark of the page dots gets to `x` and stays there, however few frames a busy browser draws. */
 const arrives = (page, x) =>
   page.evaluate(
     async ([x, most]) => {
@@ -453,12 +427,10 @@ async function pages(engine, browser) {
     seen.push(...(await film(page, frames, read)));
   }
   const jump = Math.max(leap(seen.map((s) => s.left)), leap(seen.map((s) => s.right)), leap(seen.map((s) => s.row)));
-  // From the first to the last of thirty is 464 px, and one frame of that is never most of it. It gives a little as it turns.
   check(engine, "Pages: the mark and the dots glide, however often they are turned around", jump < 0.3 * 464 && seen.every((s) => s.right - s.left >= 6 && s.right - s.left < 14.5), JSON.stringify({ jump, widths: [Math.min(...seen.map((s) => s.right - s.left)), Math.max(...seen.map((s) => s.right - s.left))] }));
   await close();
 }
 
-/** The tab bar that folds, and what goes along with it. */
 async function tabs(engine, browser) {
   for (const [dir, query] of [["ltr", "bar=1"], ["rtl", "bar=1&dir=rtl"], ["ltr", "bar=alone"]]) {
     const what = `${dir}${query.endsWith("alone") ? ", nothing above it" : ""}`;
@@ -509,9 +481,7 @@ async function tabs(engine, browser) {
       await page.locator(".choices__bar [aria-label=Play]").click();
       check(engine, `Tab bar: what is beside it can be used, and leaves it folded (${what})`, (await log(page)).at(-1) === "play" && (await page.evaluate(read)).folded);
     }
-    // From what comes before it on the page, which is out of sight and must not scroll back.
     await page.locator("#field").evaluate((field) => field.focus({ preventScroll: true }));
-    // What is beside it comes first.
     if (last.above) await page.keyboard.press("Tab");
     await page.keyboard.press("Tab");
     const kept = await page.waitForFunction(() => !document.querySelector(".sklo-tabbar-group").hasAttribute("data-minimized"), undefined, { timeout: 3000 * slow }).then(() => true, () => false);
@@ -521,7 +491,6 @@ async function tabs(engine, browser) {
   }
 }
 
-/** Every label can be read, whatever lies under the glass. */
 async function reads(engine, browser) {
   await sideBySide(browser, HARD_PAGES, async ([colorScheme, backdrop]) => {
     const { page, close } = await open(browser, `backdrop=${backdrop}`, { colorScheme });
@@ -537,7 +506,6 @@ async function reads(engine, browser) {
     await look("option", `${LIST} [role=option]:nth-child(3) .sklo-menu__label, ${LIST} [role=option]:nth-of-type(2)`);
     await page.keyboard.press("Escape");
     await gone(page, LIST);
-    // Behind a menu that opens a little further on, the ribbon has other colours.
     const card = await page.locator("#card").boundingBox();
     for (const share of backdrop === "ribbon" ? [0.26, 0.16, 0.2, 0.86] : [0.26]) {
       await page.mouse.click(card.x + card.width * share, card.y + card.height * 0.93, { button: "right" });
@@ -577,7 +545,6 @@ async function narrow(engine, browser) {
       await gone(page, LIST);
     }
     const { x, y, width, height } = await page.locator("#card").boundingBox();
-    // Its corners are round.
     for (const at of [x + 16, x + width / 2, x + width - 16]) {
       await page.mouse.click(at, y + height - 4, { button: "right" });
       await settled(page, MENU);
@@ -599,7 +566,6 @@ async function narrow(engine, browser) {
   });
 }
 
-/** Every way to have no glass, or no motion: all of it still opens, closes, moves and can be read. */
 async function settings(engine, browser) {
   await sideBySide(browser, settingCases(engine), async ([name, options, backdrop]) => {
     const { page, errors, close } = await open(browser, `backdrop=${backdrop}`, options);
@@ -620,15 +586,12 @@ async function settings(engine, browser) {
     read.destructive = await ratio(`${MENU} [role=menuitem] >> nth=2`);
     await page.keyboard.press("Escape");
     done.context = await gone(page, MENU);
-    // Not with the mouse: a busy browser may hold it down for so long that the number goes on by itself.
     await page.locator("#amount button").nth(1).evaluate((button) => button.click());
     done.stepper = (await page.locator("#number").textContent()) === "4";
     await page.locator("#pages").focus();
     await page.keyboard.press("End");
     const row = await page.locator("#pages .sklo-pages__row").boundingBox();
     done.pages = await arrives(page, row.x + row.width - 8);
-    // On a button there is only so much frost: enough for a page whose text has the ink of what is under it.
-    // Safari has no forced colors: there it is frost like any other.
     const isBare = name.startsWith("no WebGL2") || (engine === "webkit" && name.startsWith("forced colors"));
     const weak = Object.entries(read).filter(([what, value]) => value < 4.5 && !(what === "select" && isBare));
     check(engine, `${name}: all of it works and can be read`, Object.values(done).every(Boolean) && weak.length === 0, JSON.stringify({ done, read }));
