@@ -427,6 +427,57 @@ async function checkFeed(name, page) {
   );
 }
 
+async function checkScrollDriven(name, page) {
+  await open(page, "/lab?backdrop=feed&bench=feed", 1400);
+  await page.evaluate(() => {
+    const style = document.createElement("style");
+    style.textContent = `@keyframes verify-scrub { from { opacity: 0.2; scale: 0.5 } to { opacity: 1; scale: 1 } }
+      .verify-scrub { position: fixed; z-index: 0; width: 40px; height: 40px; background: #c33; animation: verify-scrub linear both; animation-timeline: scroll(root) }`;
+    const box = document.createElement("div");
+    box.className = "verify-scrub";
+    document.head.append(style);
+    document.body.append(box);
+  });
+  const readings = async (glass) => {
+    await page.evaluate((under) => {
+      const box = document.querySelector(".verify-scrub");
+      const spots = [...document.querySelectorAll(".sklo-gl-canvas")].map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0);
+      const free = (x, y) => spots.every((r) => x + 40 < r.left - 70 || x > r.right + 70 || y + 40 < r.top - 70 || y > r.bottom + 70);
+      let at = [spots[0].left + spots[0].width / 2 - 20, spots[0].top + spots[0].height / 2 - 20];
+      if (!under) {
+        const places = [];
+        for (let y = 0; y < innerHeight - 40; y += 20) for (let x = 0; x < innerWidth - 40; x += 20) if (free(x, y)) places.push([x, y]);
+        at = places[0];
+      }
+      if (!at) throw new Error("no place away from glass");
+      Object.assign(box.style, { left: `${at[0]}px`, top: `${at[1]}px` });
+      document.querySelector("h1, h2, p")?.animate([{ translate: "0 2px" }, { translate: "0 0" }], 120);
+      box.style.transition = "translate 0.12s";
+      box.style.translate = under ? "1px 0" : "2px 0";
+    }, glass);
+    await page.waitForTimeout(700);
+    await waitIdle(page);
+    return page.evaluate(async () => {
+      const frame = () => new Promise(requestAnimationFrame);
+      const before = window.__skloEngine.stats().page.readings;
+      for (let i = 0; i < 24; i++) {
+        window.scrollBy(0, i < 12 ? 12 : -12);
+        await frame();
+      }
+      return window.__skloEngine.stats().page.readings - before;
+    });
+  };
+  const aside = await readings(false);
+  const under = await readings(true);
+  const supported = await page.evaluate(() => "ScrollTimeline" in window);
+  check(
+    name,
+    "A scroll-driven animation has the page read again while glass sees it move, and only then",
+    aside === 0 && (!supported || under > 0),
+    JSON.stringify({ aside, under, supported }),
+  );
+}
+
 async function checkHomeAndPhone(name, page) {
   await open(page, "/");
   const missing = await page.evaluate(() =>
@@ -748,6 +799,7 @@ for (const name of Object.keys(engines).filter((engine) => picked.includes(engin
     await checkOptions(name, page);
     await checkPage(name, page);
     await checkFeed(name, page);
+    await checkScrollDriven(name, page);
     await checkHomeAndPhone(name, page);
     await checkSidebars(name, page);
     await page.setViewportSize(VIEWPORT);
