@@ -863,7 +863,7 @@ export function buildLlmsFullTxt(): string {
     ``,
     `## Framework-Agnostic Engine (\`@pavlonekrasov/sklo/engine\`)`,
     ``,
-    `\`@pavlonekrasov/sklo/engine\` exports \`GlassEngine\` and the layer controllers (\`ButtonLayer\`, \`TabBarLayer\`, \`MenuLayer\`, \`PanelLayer\`, \`SearchLayer\`, \`SliderLayer\`, \`SwitchLayer\`) with zero React or framework dependencies, so the components can be adapted to Vue, Svelte, Solid, Web Components, or plain DOM.`,
+    `\`@pavlonekrasov/sklo/engine\` exports \`glass(element, options)\` (returning \`{ update, destroy, tier }\`), \`GlassEngine\`, and the layer controllers (\`ButtonLayer\`, \`TabBarLayer\`, \`MenuLayer\`, \`PanelLayer\`, \`SearchLayer\`, \`SliderLayer\`, \`SwitchLayer\`) with zero React or framework dependencies, so Liquid Glass works in Vue, Svelte, Solid, Astro, or plain DOM with automatic CSS frost and accessibility fallbacks.`,
     ``,
     `## Core Entrypoint (\`@pavlonekrasov/sklo/core\`)`,
     ``,

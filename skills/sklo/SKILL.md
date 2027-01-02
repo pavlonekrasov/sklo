@@ -1,7 +1,7 @@
 ---
 name: sklo
 description: This skill should be used when the user asks to "add liquid glass", "build Apple iOS 26 glass UI", "use sklo", "use liquid-glass-web", "create a glass tab bar", "add a glass button", "add a morphing glass menu", "add a glass switch, slider, segmented control or scroll edge", "add a glass toolbar, popover, alert or search field", "add a glass sheet, action sheet or sidebar", "add a glass select, context menu, stepper or page control", "move from liquid-glass-web 2 to 3", or mentions GlassTabBar, GlassSegmentedControl, GlassMenu, GlassButton, GlassSwitch, GlassSlider, GlassScrollEdge, GlassToolbar, GlassPopover, GlassAlert, GlassSearchField, GlassSheet, GlassActionSheet, GlassSidebar, GlassSelect, GlassContextMenu, GlassStepper, GlassPageControl, or Liquid Glass on the web.
-version: 3.0.1
+version: 3.1.0
 ---
 
 # sklo
@@ -165,7 +165,16 @@ useEffect(() => acquireProMotion120Hz(), []);
 
 ## Framework-Agnostic Engine & Core
 
-`@pavlonekrasov/sklo/engine` exposes `GlassEngine` and the seven layer controllers (`ButtonLayer`, `TabBarLayer`, `MenuLayer`, `PanelLayer`, `SearchLayer`, `SliderLayer`, `SwitchLayer`) with zero React or framework dependencies, so the glass engine can be wired into Vue, Svelte, Solid, Web Components, or plain DOM.
+`@pavlonekrasov/sklo/engine` exposes `glass(element, options)` (returns `{ update, destroy, tier }`), `GlassEngine`, and the seven layer controllers (`ButtonLayer`, `TabBarLayer`, `MenuLayer`, `PanelLayer`, `SearchLayer`, `SliderLayer`, `SwitchLayer`) with zero React or framework dependencies, so Liquid Glass attaches to any DOM element in Vue, Svelte, Solid, Astro, or plain JS with automatic CSS frost and OS accessibility fallbacks:
+
+```ts
+import { glass } from "@pavlonekrasov/sklo/engine";
+import "@pavlonekrasov/sklo/styles.css";
+
+const surface = glass(element, { variant: "regular" });
+surface.update({ variant: "clear" });
+surface.destroy();
+```
 
 `@pavlonekrasov/sklo/core` has zero React or DOM dependencies, so it runs in Node, workers, and Server Components:
 

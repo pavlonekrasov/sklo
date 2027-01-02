@@ -11,7 +11,6 @@ import {
   type Ref,
   type RefObject,
 } from "react";
-import { resolveLook, springFeel } from "../core/look.ts";
 import { resolveGlassConfig, type GlassMaterialProps, type ResolvedGlassConfig } from "../core/presets.ts";
 import {
   currentCapabilities,
@@ -19,7 +18,8 @@ import {
   resolveEngineTier,
   watchCapabilities,
 } from "../engine/capabilities.ts";
-import type { GlassTint, LayerOptions } from "../engine/layers/shared.ts";
+import { resolveLayerOptions } from "../engine/glass.ts";
+import type { LayerOptions } from "../engine/layers/shared.ts";
 import { usePageInk } from "./pageInk.ts";
 
 /** What the glass in a toolbar is made of, where it doesn't say so itself. */
@@ -68,15 +68,6 @@ export function useMaterialProps<P extends GlassMaterialProps>(
 /** How far the lens on a slider or a switch splits colours, next to one on a tab bar. */
 export const THUMB_FRINGE = 0.4;
 
-/** Enough alpha to carry a colour through the shader, too little to see. */
-const COLOR_ONLY = 0.0002;
-
-function tintOf(config: ResolvedGlassConfig): GlassTint {
-  const { tintColor, tintAlpha } = config;
-  if (tintAlpha <= 0.001 && resolveLook(config).rimTint === 0) return null;
-  return [tintColor.r / 255, tintColor.g / 255, tintColor.b / 255, Math.max(tintAlpha, COLOR_ONLY)];
-}
-
 export interface Glass {
   readonly config: ResolvedGlassConfig;
   /** What every engine layer takes. */
@@ -89,21 +80,7 @@ export interface Glass {
 export function useGlass(material: GlassMaterialProps): Glass {
   const capabilities = useSyncExternalStore(watchCapabilities, currentCapabilities, () => NO_CAPABILITIES);
   const config = useMemo(() => resolveGlassConfig(material), [material]);
-  const options = useMemo<LayerOptions>(
-    () => ({
-      glass: {
-        variant: config.variant,
-        blur: config.blur,
-        refraction: config.strength,
-        dispersion: config.dispersion,
-        tint: tintOf(config),
-      },
-      look: resolveLook(config),
-      feel: springFeel(config.motion),
-      foreground: config.adaptiveContrast ? undefined : config.foreground,
-    }),
-    [config],
-  );
+  const options = useMemo<LayerOptions>(() => resolveLayerOptions(config), [config]);
   return { config, options, drawn: resolveEngineTier(config.engine, capabilities) === "webgl2" };
 }
 

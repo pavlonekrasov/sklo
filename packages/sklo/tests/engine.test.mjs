@@ -599,3 +599,252 @@ import * as shaders from "../src/shaders/index.ts";
     });
   });
 }
+
+{
+  const { glass } = await import("../src/engine/glass.ts");
+
+  function makeElement(initialClasses = [], initialDataset = {}) {
+    const classes = new Set(initialClasses);
+    const listeners = new Map();
+    const children = [];
+    const el = {
+      dataset: { ...initialDataset },
+      style: {},
+      parentElement: null,
+      children,
+      classList: {
+        add: (c) => classes.add(c),
+        remove: (c) => classes.delete(c),
+        contains: (c) => classes.has(c),
+      },
+      prepend: (node) => {
+        node.parentNode = el;
+        children.unshift(node);
+      },
+      removeChild: (node) => {
+        const i = children.indexOf(node);
+        if (i >= 0) children.splice(i, 1);
+      },
+      addEventListener: (type, fn, opts) => {
+        let set = listeners.get(type);
+        if (!set) listeners.set(type, (set = new Set()));
+        set.add(fn);
+        opts?.signal?.addEventListener("abort", () => set.delete(fn));
+      },
+      removeEventListener: (type, fn) => {
+        listeners.get(type)?.delete(fn);
+      },
+      dispatchEvent: (event) => {
+        for (const fn of listeners.get(event.type) ?? []) fn(event);
+        return !event.defaultPrevented;
+      },
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 120, bottom: 44, width: 120, height: 44 }),
+      listenerCount: (type) => listeners.get(type)?.size ?? 0,
+    };
+    return el;
+  }
+
+  describe("glass() vanilla attachment", () => {
+    let savedGlobals;
+    let mediaState;
+    let mediaListeners;
+    let observers;
+    let pageColor;
+    let createdCanvases;
+
+    const triggerMedia = (query, matches) => {
+      mediaState[query] = matches;
+      for (const fn of mediaListeners.get(query) ?? []) fn({ matches });
+    };
+
+    beforeEach(() => {
+      savedGlobals = [
+        "window",
+        "document",
+        "WebGL2RenderingContext",
+        "MutationObserver",
+        "ResizeObserver",
+        "getComputedStyle",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+      ].map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
+
+      mediaState = {};
+      mediaListeners = new Map();
+      observers = [];
+      pageColor = "rgb(10, 12, 18)";
+      createdCanvases = [];
+
+      const makeCanvas = () => {
+        const c = new EventTarget();
+        const canvasClasses = new Set();
+        c.width = 0;
+        c.height = 0;
+        c.className = "";
+        c.classList = {
+          add: (name) => canvasClasses.add(name),
+          remove: (name) => canvasClasses.delete(name),
+          contains: (name) => canvasClasses.has(name),
+        };
+        c.style = {};
+        c.attrs = {};
+        c.parentNode = null;
+        c.setAttribute = (k, v) => (c.attrs[k] = v);
+        c.remove = () => c.parentNode?.removeChild(c);
+        c.getContext = (type) => {
+          if (type === "2d") return { clearRect() {}, drawImage() {} };
+          if (type !== "webgl2") return null;
+          return (c.gl ??= new Proxy({}, {
+            get: (_, name) => {
+              if (name === "isContextLost") return () => false;
+              if (name === "getParameter") return () => 4096;
+              if (name === "getExtension" || name === "fenceSync") return () => null;
+              if (/^create/.test(name)) return () => ({});
+              if (/Parameter$|Status$/.test(name)) return () => true;
+              return /^[A-Z_0-9]+$/.test(name) ? 1 : () => null;
+            },
+          }));
+        };
+        createdCanvases.push(c);
+        return c;
+      };
+
+      globalThis.WebGL2RenderingContext = class {};
+      globalThis.window = {
+        devicePixelRatio: 1,
+        addEventListener() {},
+        removeEventListener() {},
+        matchMedia: (query) => ({
+          get matches() {
+            return mediaState[query] === true;
+          },
+          addEventListener: (_type, fn, opts) => {
+            let set = mediaListeners.get(query);
+            if (!set) mediaListeners.set(query, (set = new Set()));
+            set.add(fn);
+            opts?.signal?.addEventListener("abort", () => set.delete(fn));
+          },
+          removeEventListener: (_type, fn) => {
+            mediaListeners.get(query)?.delete(fn);
+          },
+        }),
+      };
+      globalThis.document = {
+        documentElement: { clientWidth: 1024, clientHeight: 768 },
+        body: {},
+        createElement: () => makeCanvas(),
+        addEventListener() {},
+        removeEventListener() {},
+      };
+      globalThis.getComputedStyle = () => ({ backgroundColor: "rgb(255, 255, 255)", color: pageColor });
+      globalThis.MutationObserver = class {
+        disconnected = false;
+        constructor(cb) {
+          this.cb = cb;
+          observers.push(this);
+        }
+        observe() {}
+        disconnect() {
+          this.disconnected = true;
+        }
+      };
+      globalThis.ResizeObserver = class {
+        observe() {}
+        disconnect() {}
+      };
+      globalThis.requestAnimationFrame = () => 1;
+      globalThis.cancelAnimationFrame = () => {};
+    });
+
+    afterEach(() => {
+      for (const [name, descriptor] of savedGlobals) {
+        if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+        else delete globalThis[name];
+      }
+    });
+
+    test("attaches WebGL2 glass, updates in place, switches tiers, and cleans up with zero leaks", () => {
+      const el = makeElement();
+      const handle = glass(el, { variant: "regular", refraction: 0.9 });
+
+      assert.equal(handle.tier, "webgl2");
+      assert.equal(el.classList.contains("sklo-glass-surface"), true);
+      assert.equal(el.children.length, 1);
+      assert.equal(el.children[0].className, "sklo-gl-canvas");
+      assert.equal(el.children[0].attrs["aria-hidden"], "true");
+
+      const selectBlocked = new Event("selectstart", { cancelable: true });
+      el.dispatchEvent(selectBlocked);
+      assert.equal(selectBlocked.defaultPrevented, true);
+
+      const canvasesBefore = createdCanvases.length;
+      handle.update({ variant: "clear", refraction: 0.7, selectable: true });
+      assert.equal(handle.tier, "webgl2");
+      assert.equal(createdCanvases.length, canvasesBefore);
+      assert.equal(el.listenerCount("selectstart"), 0);
+
+      handle.update({ engine: "frost" });
+      assert.equal(handle.tier, "frost");
+      assert.equal(el.dataset.glassMode, "frost");
+      assert.equal(el.dataset.fg, "dark");
+
+      handle.update({ engine: "auto", adaptiveContrast: false, optics: { foreground: "light" } });
+      assert.equal(handle.tier, "webgl2");
+      assert.equal(el.dataset.glassMode, undefined);
+      assert.equal(el.dataset.fg, "light");
+
+      handle.destroy();
+      assert.equal(el.children.length, 0);
+      assert.equal(el.classList.contains("sklo-glass-surface"), false);
+      assert.equal(el.dataset.glassMode, undefined);
+      assert.equal(el.dataset.fg, undefined);
+      assert.equal(el.listenerCount("selectstart"), 0);
+      for (const set of mediaListeners.values()) assert.equal(set.size, 0);
+
+      assert.doesNotThrow(() => {
+        handle.update({ variant: "tinted" });
+        handle.destroy();
+      });
+    });
+
+    test("preserves existing sklo-glass-surface class and data-fg attribute on destroy", () => {
+      const el = makeElement(["sklo-glass-surface"], { fg: "dark" });
+      const handle = glass(el, { engine: "frost", adaptiveContrast: false, optics: { foreground: "light" } });
+      assert.equal(el.dataset.fg, "light");
+      handle.destroy();
+      assert.equal(el.classList.contains("sklo-glass-surface"), true);
+      assert.equal(el.dataset.fg, "dark");
+    });
+
+    test("live OS accessibility toggles switch between WebGL2 and CSS frost with adaptive page ink", () => {
+      pageColor = "rgb(245, 247, 250)";
+      const el = makeElement();
+      const handle = glass(el, { variant: "regular" });
+      assert.equal(handle.tier, "webgl2");
+
+      triggerMedia("(prefers-reduced-transparency: reduce)", true);
+      assert.equal(handle.tier, "frost");
+      assert.equal(el.dataset.glassMode, "frost");
+      assert.equal(el.dataset.fg, "light");
+      const frostObserver = observers.at(-1);
+      assert.equal(frostObserver.disconnected, false);
+
+      triggerMedia("(prefers-reduced-transparency: reduce)", false);
+      assert.equal(handle.tier, "webgl2");
+      assert.equal(el.dataset.glassMode, undefined);
+      assert.equal(frostObserver.disconnected, true);
+
+      handle.destroy();
+    });
+
+    test("returns a safe frost no-op handle when document is unavailable", () => {
+      delete globalThis.document;
+      const handle = glass({});
+      assert.equal(handle.tier, "frost");
+      assert.doesNotThrow(() => {
+        handle.update({ variant: "clear" });
+        handle.destroy();
+      });
+    });
+  });
+}
