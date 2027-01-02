@@ -9,6 +9,7 @@ import { createMipTarget, deleteMipTarget, type GlProgram, type MipTarget } from
 import type { GpuTools } from "../sharedCanvas.ts";
 import { GpuAtlas } from "./atlas.ts";
 import { GLASS_SELECTOR, SceneCapture } from "./capture.ts";
+import { isScrollDriven, ScrollMotion } from "./scrollMotion.ts";
 
 export interface PageBox {
   readonly x: number;
@@ -114,14 +115,14 @@ function isLoose(element: Element): boolean {
 const isHidden = (element: Element, property: string, spots: readonly Rect[]): boolean =>
   PAINT_ONLY.test(property) && isAside(element, spots);
 
-/** What but glass is on its way to somewhere: in sight of glass, or not. What never ends is not waited for. */
+/** What but glass is on its way to somewhere: in sight of glass, or not. What never ends, or only moves with a scroll, is not waited for. */
 function pageMotion(): { inSight: boolean; aside: boolean } {
   const motion = { inSight: false, aside: false };
   let spots: Rect[] | undefined;
   for (const animation of document.getAnimations?.() ?? []) {
     const { playState, effect } = animation;
     if (playState !== "running" || !(effect instanceof KeyframeEffect) || !effect.target) continue;
-    if (effect.getComputedTiming().endTime === Infinity || isGlass(effect.target)) continue;
+    if (isScrollDriven(animation) || effect.getComputedTiming().endTime === Infinity || isGlass(effect.target)) continue;
     const property = animation instanceof CSSTransition ? animation.transitionProperty : "";
     motion[isHidden(effect.target, property, (spots ??= aroundGlass())) ? "aside" : "inSight"] = true;
   }
@@ -162,6 +163,9 @@ export class PageBackdrop {
   private replaced = false;
   private restarts = 0;
   private moving = false;
+  /** What glass sees now, until the next frame. */
+  private spots: readonly Rect[] | undefined;
+  private readonly scrollMotion = new ScrollMotion(isGlass, (element) => isAside(element, (this.spots ??= aroundGlass())));
   private theme = "";
   private density = 0;
   private live = false;
@@ -291,6 +295,7 @@ export class PageBackdrop {
         (event) => {
           const { target } = event;
           if (!(target instanceof Node) || isGlass(target)) return;
+          if (event instanceof AnimationEvent && this.followsScroll(target, event.animationName)) return this.wake();
           const property = event instanceof TransitionEvent ? event.propertyName : "";
           if (target instanceof Element && isHidden(target, property, aroundGlass())) return this.readWhenCalm();
           this.moving = true;
@@ -304,6 +309,12 @@ export class PageBackdrop {
       change();
     };
     document.fonts?.addEventListener("loadingdone", onFonts, { signal });
+  }
+
+  /** Whether the animation that started is one that is looked at every frame anyway. */
+  private followsScroll(target: Node, name: string): boolean {
+    if (!(target instanceof Element)) return false;
+    return target.getAnimations().some((animation) => (animation as CSSAnimation).animationName === name && this.scrollMotion.has(animation));
   }
 
   /** For a change that no glass shows now, but may once the page has scrolled. */
@@ -390,7 +401,9 @@ export class PageBackdrop {
       this.themes += 1;
     }
     this.rethemed = false;
+    this.spots = undefined;
     if (!capture.running) {
+      this.changed ||= this.scrollMotion.moved;
       this.news = !capture.shown || this.changed || density !== this.density;
       if (!this.news && drift < READ_AFTER) return;
       this.restarts = 0;
@@ -421,6 +434,7 @@ export class PageBackdrop {
     this.restructured = false;
     this.outdated = false;
     this.theme = themeOf();
+    this.scrollMotion.record(document.getAnimations?.() ?? []);
     capture.start(this.density, this.turnedOver && capture.shown !== null);
   }
 

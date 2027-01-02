@@ -180,6 +180,26 @@ import { meet, Squircle } from "../src/core/squircle.ts";
       assert.ok(Math.abs(Math.sqrt(variance) / sigma - 1) < 0.03, `sigma ${sigma}: got ${Math.sqrt(variance)}`);
     }
   });
+
+  test("glass that keeps its size has its lens solved once, not on every frame", () => {
+    const { atan } = Math;
+    let slopes = 0;
+    Math.atan = (x) => (slopes++, atan(x));
+    try {
+      const input = { widthCss: 211, heightCss: 43.57, variant: "regular", refraction: 0.9 };
+      const first = resolveSurfaceOptics(input);
+      assert.ok(slopes > 0, "a size it hasn't seen is solved");
+      slopes = 0;
+      assert.deepEqual(resolveSurfaceOptics({ ...input }), first);
+      assert.equal(slopes, 0);
+      const taller = resolveSurfaceOptics({ ...input, heightCss: 44.73 });
+      assert.ok(slopes > 0, "another size is another lens");
+      for (let i = 0; i < 500; i++) resolveSurfaceOptics({ ...input, heightCss: 20 + i / 20 });
+      assert.deepEqual(resolveSurfaceOptics({ ...input, heightCss: 44.73 }), taller, "the same once it was forgotten");
+    } finally {
+      Math.atan = atan;
+    }
+  });
 }
 
 {

@@ -8,6 +8,7 @@ import {
   BK7,
   buildClampTable,
   HARD_MIN_JACOBIAN,
+  type ClampTableResult,
   type GlassOptics,
   type GlassShapeProfile,
 } from "./optics.ts";
@@ -67,6 +68,26 @@ export interface ResolveSurfaceOpticsInput {
   readonly lens?: LensLook;
 }
 
+type FoldLimits = Pick<ClampTableResult, "dMax" | "clampedMinJacobian">;
+
+/** As many lenses as are remembered: more than a page has sizes of glass, few enough for one that grows. */
+const MAX_LENSES = 64;
+const lenses = new Map<string, FoldLimits>();
+
+/** Solving a lens takes 1200 steps, and every piece of glass asks for its own on every frame. */
+function foldLimits(optics: GlassOptics): FoldLimits {
+  const { bezel, thickness, ior, profile, minJacobian, maxMultiplier } = optics;
+  const key = [bezel, thickness, ior, profile, minJacobian, maxMultiplier].join();
+  let limits = lenses.get(key);
+  if (!limits) {
+    const { dMax, clampedMinJacobian } = buildClampTable(optics);
+    limits = { dMax, clampedMinJacobian };
+    if (lenses.size >= MAX_LENSES) lenses.delete(lenses.keys().next().value!);
+    lenses.set(key, limits);
+  }
+  return limits;
+}
+
 /**
  * Resolves size-adaptive Material v3 optics while enforcing our fold-free Jacobian floor
  * (`min(1 + d'(s)) >= minJacobian`) so refraction never folds or inverts pixels on any size.
@@ -93,7 +114,7 @@ export function resolveSurfaceOptics(input: ResolveSurfaceOpticsInput): SurfaceO
     minJacobian,
     maxMultiplier: Math.max(1, refraction),
   };
-  const clampStats = buildClampTable(snellOptics);
+  const clampStats = foldLimits(snellOptics);
   // Allow lush Apple lip bending up to the fold-safe envelope anchored to physical Snell capacity.
   const foldSafeCeiling = Math.max(clampStats.dMax * 2.4 * pullScale, (1 - minJacobian) * bezelCss * 2.1);
   const pullCss = Math.min(rawPullCss, foldSafeCeiling);

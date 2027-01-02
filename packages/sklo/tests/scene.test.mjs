@@ -12,6 +12,7 @@ import {
   snapTileToDevice,
 } from "../src/core/sceneCaptureMath.ts";
 import { ATLAS_BUDGET_BYTES, ATLAS_GAP, AtlasPlanner, nextPageSize, shelfFit } from "../src/engine/page/atlasPlanner.ts";
+import { isScrollDriven, ScrollMotion } from "../src/engine/page/scrollMotion.ts";
 import { canvas, el, FakeAtlas, frame, image, page } from "./helpers/fake-page.mjs";
 
 {
@@ -673,5 +674,94 @@ import { canvas, el, FakeAtlas, frame, image, page } from "./helpers/fake-page.m
     assert.equal(stirs(), true);
     assert.equal(frames(1), 1);
     assert.ok(capture.pictures.version > version);
+  });
+}
+
+{
+  class ScrollTimeline {}
+  class ViewTimeline extends ScrollTimeline {}
+  class KeyframeEffect {
+    progress = 0;
+    constructor(target, props, pseudoElement = null) {
+      Object.assign(this, { target, props, pseudoElement });
+    }
+    getKeyframes() {
+      return [{ offset: 0, computedOffset: 0, easing: "linear", composite: "auto", ...this.props }];
+    }
+    getComputedTiming() {
+      return { progress: this.progress };
+    }
+  }
+  Object.assign(globalThis, { ScrollTimeline, KeyframeEffect });
+
+  const scrubbed = (target, props = { opacity: "0", transform: "none" }, pseudo) => ({
+    timeline: new ViewTimeline(),
+    effect: new KeyframeEffect(target, props, pseudo),
+  });
+  const watching = (...animations) => {
+    const motion = new ScrollMotion((el) => !!el.glass, (el) => el.aside);
+    motion.record(animations);
+    return motion;
+  };
+
+  test("an animation on a scroll or view timeline is scroll-driven, one on the clock isn't", () => {
+    assert.equal(isScrollDriven({ timeline: new ScrollTimeline() }), true);
+    assert.equal(isScrollDriven({ timeline: new ViewTimeline() }), true);
+    assert.equal(isScrollDriven({ timeline: {} }), false);
+    assert.equal(isScrollDriven({ timeline: null }), false);
+  });
+
+  test("a browser without scroll timelines has no scroll-driven animations", () => {
+    delete globalThis.ScrollTimeline;
+    assert.equal(isScrollDriven({ timeline: new ViewTimeline() }), false);
+    globalThis.ScrollTimeline = ScrollTimeline;
+  });
+
+  test("a scroll-driven animation that glass sees counts once it has gone on, not while it stands still", () => {
+    const animation = scrubbed({ aside: false });
+    const motion = watching(animation);
+    assert.equal(motion.moved, false);
+    animation.effect.progress = 0.3;
+    assert.equal(motion.moved, true);
+    motion.record([animation]);
+    assert.equal(motion.moved, false, "read again");
+  });
+
+  test("a scroll-driven animation away from all glass doesn't count until it comes near, and then once more as it leaves", () => {
+    const target = { aside: true };
+    const animation = scrubbed(target);
+    const motion = watching(animation);
+    animation.effect.progress = 0.3;
+    assert.equal(motion.moved, false);
+    target.aside = false;
+    assert.equal(motion.moved, true, "glass would show it as it was");
+    motion.record([animation]);
+    Object.assign(target, { aside: true });
+    animation.effect.progress = 0.6;
+    assert.equal(motion.moved, true, "glass still shows it where it was");
+    motion.record([animation]);
+    animation.effect.progress = 0.9;
+    assert.equal(motion.moved, false);
+  });
+
+  test("a scroll-driven animation that can show outside its element counts wherever that is", () => {
+    for (const animation of [
+      scrubbed({ aside: true }, { height: "0px" }),
+      scrubbed({ aside: true }, { "--progress": "0" }),
+      scrubbed({ aside: true }, { opacity: "0" }, "::before"),
+    ]) {
+      const motion = watching(animation);
+      animation.effect.progress = 0.3;
+      assert.equal(motion.moved, true);
+    }
+  });
+
+  test("scroll-driven glass and animations on the clock are not looked at", () => {
+    const glass = scrubbed({ aside: false, glass: true });
+    const timed = { timeline: {}, effect: new KeyframeEffect({ aside: false }, {}) };
+    const motion = watching(glass, timed);
+    glass.effect.progress = timed.effect.progress = 0.5;
+    assert.equal(motion.moved, false);
+    assert.equal(motion.has(glass), false);
   });
 }
