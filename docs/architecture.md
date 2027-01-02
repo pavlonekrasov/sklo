@@ -21,7 +21,7 @@ sklo/
 └── scripts/               # Checks in real browsers (Chrome in sRGB and Display P3, Firefox, WebKit)
 ```
 
-The package has three entries: the components, `./core` for the math alone, and `./engine` for the engine without React.
+The package has three entries: the components, `./core` for the math alone, and `./engine` for the engine without React. The ES modules are built together, so a page that uses all three has one engine, and each control is in a file of its own, so a page only loads what it uses.
 
 ## The math (`core/` and `shaders/`)
 
