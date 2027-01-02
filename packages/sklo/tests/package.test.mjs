@@ -73,13 +73,15 @@ import tsupConfig from "../tsup.config.ts";
     assert.deepEqual(Object.keys(coreEsm).sort(), Object.keys(coreCjs).sort(), "/core ESM and CJS exports must match");
     assert.deepEqual(Object.keys(engineEsm).sort(), Object.keys(engineCjs).sort(), "/engine ESM and CJS exports must match");
 
-    for (const name of ["GlassEngine", "ButtonLayer", "compileVertexShader", "hasIcon", "assignOrders", "resolveLook"]) {
+    for (const name of ["GlassEngine", "ButtonLayer", "glass", "compileVertexShader", "hasIcon", "assignOrders", "resolveLook"]) {
       assert.equal(name in esm, false, `${name} is internal: not a root export`);
     }
-    for (const name of ["assignOrders", "SceneLedger", "resolveSurfaceOptics", "resolveLook"]) {
+    for (const name of ["assignOrders", "SceneLedger", "resolveSurfaceOptics", "resolveLook", "glass"]) {
       assert.equal(name in coreEsm, false, `${name} is internal: not a /core export`);
     }
-    for (const name of ["GlassEngine", "ButtonLayer", "TabBarLayer", "MenuLayer"]) assert.ok(name in engineEsm, `/engine exports ${name}`);
+    for (const name of ["glass", "GlassEngine", "ButtonLayer", "TabBarLayer", "MenuLayer"]) assert.ok(name in engineEsm, `/engine exports ${name}`);
+    assert.equal(/(?:from\s+|require\()["']react/.test(read(distEngineEsm)), false, "dist/engine/index.js must not import React");
+    assert.equal(/(?:from\s+|require\()["']react/.test(read(distEngineCjs)), false, "dist/engine/index.cjs must not import React");
     for (const name of ["resolveGlassConfig", "resolveGlassMotion", "parseCssColor", "readGlassCapabilities", "getProMotionStatus"]) {
       assert.ok(name in esm, `the root still exports ${name}, as 2.2 did`);
     }

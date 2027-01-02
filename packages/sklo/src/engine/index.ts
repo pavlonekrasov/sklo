@@ -1,4 +1,5 @@
 export * from "./capabilities.ts";
+export { glass, type GlassAttachment, type GlassOptions } from "./glass.ts";
 export * from "./glassEngine.ts";
 export * from "./primitives.ts";
 export * from "./proMotion.ts";

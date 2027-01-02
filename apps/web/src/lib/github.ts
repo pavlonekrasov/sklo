@@ -2,7 +2,7 @@ const GITHUB_REPO = "pavlonekrasov/sklo";
 export const GITHUB_URL = `https://github.com/${GITHUB_REPO}`;
 export const NPM_URL = "https://www.npmjs.com/package/@pavlonekrasov/sklo";
 export const SITE_URL = "https://sklo.pavlonekrasov.com";
-export const PACKAGE_VERSION = "3.0.1";
+export const PACKAGE_VERSION = "3.1.0";
 
 /**
  * How long a star count lasts, in seconds. GitHub answers 60 requests an hour from one address, and

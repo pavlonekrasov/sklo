@@ -74,6 +74,7 @@ export function readGlassCapabilities(): GlassCapabilities {
 
 /** Calls `changed` when an OS setting that `readGlassCapabilities` reads changes; returns how to stop. */
 export function watchCapabilities(changed: () => void): () => void {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => {};
   const queries = [
     "(prefers-reduced-motion: reduce)",
     "(prefers-reduced-transparency: reduce)",

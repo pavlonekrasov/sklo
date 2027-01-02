@@ -85,6 +85,17 @@ export function Navigation() {
 
 Every control except `GlassScrollEdge` accepts shared `GlassMaterialProps` (`variant`: `"regular" | "clear" | "tinted"`, `shapeProfile`, `refraction`, `dispersion`, `frost`, `motion`, `adaptiveContrast`, `optics`, `engine`). Put `data-sklo-ignore` on overlays of your own that sit above glass. Opt into 120 Hz on ProMotion iOS devices with `acquireProMotion120Hz()`.
 
+Outside React (Vue, Svelte, Solid, Astro, or plain DOM), attach glass to any element with `glass()` from `@pavlonekrasov/sklo/engine`:
+
+```ts
+import { glass } from "@pavlonekrasov/sklo/engine";
+import "@pavlonekrasov/sklo/styles.css";
+
+const surface = glass(element, { variant: "regular" });
+surface.update({ variant: "clear" });
+surface.destroy();
+```
+
 Icons come from any library you already use (Lucide, Phosphor, Heroicons, Tabler, or inline SVG) and size to each slot automatically. See [packages/sklo/README.md](packages/sklo/README.md).
 
 ## Support & Accessibility
