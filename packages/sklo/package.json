@@ -1,6 +1,6 @@
 {
   "name": "@pavlonekrasov/sklo",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "description": "Zero-dependency Apple Liquid Glass for the web: 18 React controls and a framework-agnostic WebGL2 engine that refract and light whatever sits behind them.",
   "license": "MIT",
   "author": "Pavlo Nekrasov",

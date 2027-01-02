@@ -366,6 +366,38 @@ import tsupConfig from "../tsup.config.ts";
   test("every control is in the bundle of a page that has it", async () => {
     for (const [name, mark] of Object.entries(MARKS)) assert.ok((await bundle(name)).includes(mark), name);
   });
+
+  const importsOf = (file) =>
+    [...readFileSync(file, "utf8").matchAll(/^(?:"use client"; )?(?:import|export)\s*(?:\{([^}]*)\}\s*from\s*)?"(\.[^"]+)";/gm)].map(
+      ([, names = "", from]) => ({ names: names.split(",").map((name) => name.trim()), file: path.resolve(path.dirname(file), from) }),
+    );
+
+  function filesFrom(file, seen = new Set()) {
+    if (seen.has(file)) return seen;
+    seen.add(file);
+    for (const next of importsOf(file)) filesFrom(next.file, seen);
+    return seen;
+  }
+
+  const draws = (file) => readFileSync(file, "utf8").includes("#version 300 es");
+
+  test("no file the scroll edge needs has the engine in it, for bundlers that only leave out whole files", () => {
+    const home = (name) => importsOf(path.join(dist, "index.js")).find(({ names }) => names.includes(name))?.file;
+    assert.ok(home("GlassScrollEdge"), "index.js takes GlassScrollEdge from a file of its own");
+    assert.deepEqual([...filesFrom(home("GlassScrollEdge"))].filter(draws), []);
+    assert.notDeepEqual([...filesFrom(home("GlassButton"))].filter(draws), []);
+  });
+
+  test("sklo, sklo/core and sklo/engine share their code, so a page with all three has one engine", () => {
+    const files = new Set(
+      ["index.js", "core/index.js", "engine/index.js"].flatMap((entry) => [...filesFrom(path.join(dist, entry))]),
+    );
+    const sources = [...files].flatMap((file) => [
+      ...new Set([...readFileSync(file, "utf8").matchAll(/^\/\/ (src\/\S+)$/gm)].map(([, source]) => source)),
+    ]);
+    assert.ok(sources.includes("src/engine/glassEngine.ts"));
+    assert.deepEqual(sources.filter((source, at) => sources.indexOf(source) !== at), []);
+  });
 }
 
 {
