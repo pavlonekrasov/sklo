@@ -865,7 +865,7 @@ export function buildLlmsFullTxt(): string {
     ``,
     `\`@pavlonekrasov/sklo/engine\` exports \`GlassEngine\` and the layer controllers (\`ButtonLayer\`, \`TabBarLayer\`, \`MenuLayer\`, \`PanelLayer\`, \`SearchLayer\`, \`SliderLayer\`, \`SwitchLayer\`) with zero React or framework dependencies, so the components can be adapted to Vue, Svelte, Solid, Web Components, or plain DOM.`,
     ``,
-    `## Pure Core Entrypoint (\`@pavlonekrasov/sklo/core\`)`,
+    `## Core Entrypoint (\`@pavlonekrasov/sklo/core\`)`,
     ``,
     "```ts",
     CORE_SNIPPET,

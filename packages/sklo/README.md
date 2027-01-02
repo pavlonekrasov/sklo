@@ -21,7 +21,7 @@ import "@pavlonekrasov/sklo/styles.css";
 
 Put a control anywhere on the page and it bends what is behind it. There is no provider and no wrapper. The package has `GlassButton`, `GlassMenu`, `GlassContextMenu`, `GlassToolbar`, `GlassPopover`, `GlassAlert`, `GlassActionSheet`, `GlassSheet`, `GlassSidebar`, `GlassSearchField`, `GlassTabBar`, `GlassPageControl`, `GlassScrollEdge`, `GlassSegmentedControl`, `GlassSelect`, `GlassStepper`, `GlassSwitch` and `GlassSlider`.
 
-The underlying math, with no React or DOM, is available at `@pavlonekrasov/sklo/core`, and the framework-agnostic WebGL2 engine at `@pavlonekrasov/sklo/engine`.
+The framework-agnostic WebGL2 engine is available at `@pavlonekrasov/sklo/engine`, and the DOM-free core utilities at `@pavlonekrasov/sklo/core`.
 
 ## Icons
 

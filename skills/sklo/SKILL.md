@@ -163,7 +163,7 @@ Opt in on iPhones and iPads with `acquireProMotion120Hz()`, which returns a clea
 useEffect(() => acquireProMotion120Hz(), []);
 ```
 
-## Framework-Agnostic Engine & Pure Core
+## Framework-Agnostic Engine & Core
 
 `@pavlonekrasov/sklo/engine` exposes `GlassEngine` and the seven layer controllers (`ButtonLayer`, `TabBarLayer`, `MenuLayer`, `PanelLayer`, `SearchLayer`, `SliderLayer`, `SwitchLayer`) with zero React or framework dependencies, so the glass engine can be wired into Vue, Svelte, Solid, Web Components, or plain DOM.
 
